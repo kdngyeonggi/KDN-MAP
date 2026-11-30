@@ -128,7 +128,7 @@ export function lookup(){
    btn.onclick=load;details.ontoggle=()=>{summary.textContent=(details.open?"하위 계기 접기":"하위 계기 확인")+" · "+group.count+"대";if(details.open&&!loaded)load();};
   }
  }
- async function go(append){const n=++gen;if(!append){last={kind:form.querySelector("select").value,key:form.querySelector("input").value.trim()};next=null;version=null;out.replaceChildren();}more.hidden=true;if(!last.key){msg.textContent="검색할 번호를 입력하세요.";return;}msg.textContent="조회 중…";
+ async function go(append){const n=++gen;if(!append){last={kind:form.querySelector("select").value,key:form.querySelector("input").value.trim()};if(last.kind==="mac"||last.kind==="dcu")last.key=last.key.toUpperCase();next=null;version=null;out.replaceChildren();}more.hidden=true;if(!last.key){msg.textContent="검색할 번호를 입력하세요.";return;}msg.textContent="조회 중…";
  try{if(last.kind==="dcu"){const j=await api("/lp-search",{...last,view:"modems"});if(n===gen){if(!Array.isArray(j.modems))throw Error("Cloudflare Worker 업데이트를 먼저 적용해 주세요.");modemList(j,n);}return;}
  const j=await api("/lp-search",append?{...last,offset:next,version}:last);if(n!==gen)return;
  if(!append&&last.kind==="dcu"&&j.dcu_state){field(out,"DCU ID(전산화번호)",last.key,true);field(out,"DCU 상태",j.dcu_state);}

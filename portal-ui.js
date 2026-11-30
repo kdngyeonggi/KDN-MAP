@@ -139,17 +139,37 @@ export function mount(host,options){
   const rule=gate("upload");let file=null,converted=null,ticket="",busy=false,worker=null,closed=false,pending=null,watch=null;
   const done=()=>{closed=true;watch?.abort();if(worker)worker.terminate();window.removeEventListener("beforeunload",leaving);};cleanup=done;
   function leaving(e){if(busy){e.preventDefault();e.returnValue="";}}window.addEventListener("beforeunload",leaving);
-  el.innerHTML='<div class="panes"><section class="panel"><div class="tinylabel">01 / SOURCE</div><h3>반영할 파트</h3>'+partButtons(part)+'<hr class="line"><h3>단일 시트 엑셀</h3>'+drop("mapFile",false)+'<p class="mini">선택 파트: '+PARTS[part]+' · 원본 엑셀은 이 브라우저에서 처리됩니다.</p>'+btn("엑셀 검사 · 미리보기","check","primary wide")+'</section><section class="panel"><div class="tinylabel">02 / REVIEW</div><h3>반영 내용</h3><div id="stats">파일을 검사하면 반영 건수를 확인할 수 있습니다.</div><div class="notice" role="status"></div>'+btn("지도에 반영","apply","primary wide")+'<hr class="line">'+btn("리스트 지우기","clearList","danger wide")+'</section></div>';
+  if(!document.getElementById('map-upload-style')){const style=document.createElement('style');style.id='map-upload-style';style.textContent=`
+.map-upload .map-progress{list-style:none;padding:0;margin:17px 0 18px;display:grid;gap:0;counter-reset:mapstep}
+.map-upload .map-progress li{display:flex;align-items:center;gap:11px;padding:9px 0;color:#788574;font-size:13px;counter-increment:mapstep}
+.map-upload .map-progress li:before{content:counter(mapstep);display:grid;place-items:center;flex-shrink:0;width:27px;height:27px;border-radius:9px;background:#edf0e7;border:1px solid #dde4d6;font-size:12px;font-weight:800}
+.map-upload .map-progress li[data-done=true]{color:#45643a}.map-upload .map-progress li[data-done=true]:before{content:'✓';background:#e0ebd7;border-color:#c8dbb9}
+.map-upload .map-progress li[data-active=true]{color:#203d2c;font-weight:750}.map-upload .map-progress li[data-active=true]:before{background:#f7cb45;color:#3e3514;border-color:#e3b939}
+.map-upload .map-progress li[data-error=true]{color:#8b4530}.map-upload .map-progress li[data-error=true]:before{content:'!';background:#fcf0e8;border-color:#e3b9a7}
+.map-upload .map-progress li[data-skipped=true]{color:#8a9385}.map-upload .map-progress li[data-skipped=true]:before{content:'–';background:#f2f3ee}
+.map-upload .notice:not(:empty){padding:14px;border:1px solid #dde5d5;border-radius:12px;background:#edf2e7;color:#4e6743;font-size:13px;margin:14px 0;overflow-wrap:anywhere}
+.map-upload .notice.err:not(:empty){color:#8b4530;background:#fcf0e8;border-color:#edd4c3}
+.map-upload .map-complete .notice:not(:empty){background:#e4efde;border-color:#c5dabb;color:#2e5935}
+.map-upload #stats{font-size:13px;color:#53655e}.map-upload .kv{margin-top:12px}.map-upload .drop{min-height:145px}.map-upload [data-filetext]{padding:10px 12px;border:1px solid #e0e6d9;background:#f1f4eb;border-radius:10px;margin-top:11px;overflow-wrap:anywhere}
+`;document.head.append(style);}
+  el.innerHTML='<div class="panes map-upload"><section class="panel"><div class="tinylabel">01 / SOURCE</div><h3>반영할 파트</h3>'+partButtons(part)+'<hr class="line"><h3>단일 시트 엑셀</h3>'+drop("mapFile",false)+'<p class="mini">선택 파트: '+PARTS[part]+' · 원본 엑셀은 이 브라우저에서 처리됩니다.</p>'+btn("엑셀 검사 · 미리보기","check","primary wide")+'</section><section class="panel"><div class="tinylabel">02 / PROGRESS</div><h3>자료 반영 현황</h3><p class="mini">엑셀 검사부터 실제 지도 배포까지 확인하세요.</p><ol class="map-progress"><li>엑셀 파일 선택</li><li>엑셀 검사 · 미리보기</li><li>GitHub 자료 전송</li><li>지도 배포 · 적용 확인</li></ol><hr class="line"><h3>반영 내용</h3><div id="stats">파일을 검사하면 반영 건수를 확인할 수 있습니다.</div><div class="notice" role="status"></div>'+btn("지도에 반영","apply","primary wide")+'<hr class="line">'+btn("리스트 지우기","clearList","danger wide")+'</section></div>';
   const msg=el.querySelector(".notice"),stats=el.querySelector("#stats"),check=action(el,"check",inspect),apply=action(el,"apply",publish),clear=action(el,"clearList",clearList);
+  let progressStep=0,clearingProgress=false;
+  const progressRows=el.querySelectorAll('.map-progress li'),progressCard=progressRows[0].closest('.panel');
+  function progress(step,mode='active'){
+   progressStep=step;progressCard.classList.toggle('map-complete',step===4&&mode==='done');
+   progressRows.forEach((li,i)=>{const n=i+1,skip=clearingProgress&&n<=2;li.dataset.skipped=String(skip);li.dataset.done=String(!skip&&(n<step||n===step&&mode==='done'));li.dataset.active=String(!skip&&n===step&&mode==='active');li.dataset.error=String(!skip&&n===step&&mode==='error');li.textContent=['엑셀 파일 선택','엑셀 검사 · 미리보기','GitHub 자료 전송','지도 배포 · 적용 확인'][i]+(skip?' · 생략':'');});
+  }
+  function report(text,bad=false){notice(msg,text,bad);if(bad&&progressStep)progress(progressStep,'error');}
   function controls(){clear.disabled=!!rule||busy||!!options.preview;check.disabled=!!rule||busy||!file;apply.disabled=!!rule||busy||!converted;el.querySelector("input").disabled=busy;el.querySelectorAll("[data-part]").forEach(b=>b.disabled=busy);}
   const retry=document.createElement("button");retry.type="button";retry.className="sub";retry.textContent="배포 상태 다시 확인";retry.hidden=true;msg.after(retry);
   function resetWatch(){watch?.abort();watch=null;pending=null;retry.hidden=true;}
   retry.onclick=()=>{if(pending&&!watch)void verifyDeployment();};
   async function verifyDeployment(){
    const check=pending;if(!check||closed)return;
-   const controller=new AbortController(),signal=controller.signal;watch=controller;retry.hidden=true;
+   const controller=new AbortController(),signal=controller.signal;watch=controller;retry.hidden=true;progress(4);
    const label=PARTS[part],deadline=Date.now()+12*60*1000;
-   notice(msg,label+" · 저장소 반영 완료. 지도 배포를 확인하는 중…");
+   report(label+" · 저장소 반영 완료. 지도 배포를 확인하는 중…");
    const verified=new Set();
    try{
     while(!signal.aborted&&Date.now()<deadline){
@@ -161,7 +181,7 @@ export function mount(host,options){
       for(const tile of checks){
        if(signal.aborted||Date.now()>=deadline)break;
        if(verified.has(tile.name))continue;
-       notice(msg,label+" · 지도 데이터 확인 "+num(verified.size)+" / "+num(checks.length));
+       report(label+" · 지도 데이터 확인 "+num(verified.size)+" / "+num(checks.length));
        let tileMatches=false;
        try{tileMatches=await deployedMapMatches(tile.name,tile.expected,AbortSignal.any([signal,AbortSignal.timeout(45000)]));}catch{}
        if(!tileMatches)break;
@@ -169,63 +189,63 @@ export function mount(host,options){
       }
       if(signal.aborted)return;
       if(verified.size===checks.length){
-       notice(msg,label+(check.clear?" · 리스트 지우기 완료":check.changed?" · 새로운 리스트 적용 완료":" · 기존 리스트와 동일하며 지도에 적용되어 있습니다."));
+       progress(4,"done");report(label+(check.clear?" · 리스트 지우기 완료":check.changed?" · 새로운 리스트 적용 완료":" · 기존 리스트와 동일하며 지도에 적용되어 있습니다."));
        return;
       }
      }
      await delayCheck(10000,signal);
     }
-    if(!signal.aborted){notice(msg,label+" · 저장소에는 반영됐지만 지도 배포는 아직 확인되지 않았습니다. 배포 상태를 다시 확인하세요.");retry.hidden=false;}
+    if(!signal.aborted){report(label+" · 저장소에는 반영됐지만 지도 배포는 아직 확인되지 않았습니다. 배포 상태를 다시 확인하세요.");retry.hidden=false;}
    }finally{if(watch===controller)watch=null;}
   }
-  function setfile(f,err){if(busy)return;resetWatch();file=f[0]||null;converted=null;ticket="";stats.textContent="파일을 검사하면 반영 건수를 확인할 수 있습니다.";notice(msg,err||rule);controls();}
+  function setfile(f,err){if(busy)return;resetWatch();file=f[0]||null;clearingProgress=false;progress(file?1:0,file?"done":"active");converted=null;ticket="";stats.textContent="파일을 검사하면 반영 건수를 확인할 수 있습니다.";report(err||rule);controls();}
   bindFiles(el,setfile);bindParts(el,p=>{done();upload(p);});
-  function convert(){return new Promise((resolve,reject)=>{worker=new Worker(new URL("./excel-worker.js?v=reinforcement-sheet-detail-v66",location.href));worker.onmessage=({data})=>{if(closed)return;if(data.type==="status")notice(msg,data.text);else if(data.type==="done")resolve(data);else if(data.type==="error")reject(Error(data.text));};worker.onerror=()=>reject(Error("엑셀 변환기를 시작하지 못했습니다."));worker.postMessage({file,part});});}
+  function convert(){return new Promise((resolve,reject)=>{worker=new Worker(new URL("./excel-worker.js?v=reinforcement-sheet-detail-v66",location.href));worker.onmessage=({data})=>{if(closed)return;if(data.type==="status")report(data.text);else if(data.type==="done")resolve(data);else if(data.type==="error")reject(Error(data.text));};worker.onerror=()=>reject(Error("엑셀 변환기를 시작하지 못했습니다."));worker.postMessage({file,part});});}
   async function inspect(){
-   if(busy||rule)return;resetWatch();busy=true;converted=null;controls();
+   if(busy||rule)return;resetWatch();busy=true;converted=null;clearingProgress=false;progress(2);controls();
    try{if(!file||!file.name.toLowerCase().endsWith(".xlsx"))throw Error(".xlsx 파일을 선택하세요.");if(options.preview)throw Error("화면 미리보기에서는 실제 엑셀을 처리하지 않습니다.");
     const base=await api("/api/publish/preview",{method:"POST",body:{part}});if(closed)return;
     const c=await convert();if(closed)return;const t=c.report;
     const polePreview=reinforcementPolePreview(part,t,c.files);
     ticket=base.ticket;converted=c;
     stats.innerHTML=kv([["선택 파트",PARTS[part]],["입력 시트",t.source_sheet],["반영 계기",num(t.rows)],["마커",num(t.groups)],["좌표 제외",num(t.skipped_no_coord)],["중복 제외",num(t.removed_priority_duplicates)],["계기번호 등 누락",num(t.skipped_no_id)],["데이터 파일",num(t.tiles)]])+polePreview;
-    notice(msg,"검사 완료. 아직 지도는 바뀌지 않았습니다.");
-   }catch(e){if(!closed)notice(msg,e.message,true);}finally{worker?.terminate();worker=null;busy=false;if(!closed)controls();}
+    progress(2,"done");report("검사 완료. 아직 지도는 바뀌지 않았습니다.");
+   }catch(e){if(!closed)report(e.message,true);}finally{worker?.terminate();worker=null;busy=false;if(!closed)controls();}
   }
   async function clearList(){
    if(busy||rule||options.preview||!confirm(PARTS[part]+" 파트의 지도 리스트를 모두 지울까요?\n배포가 끝나면 이 파트에 작업 마커가 표시되지 않습니다.\n다른 파트와 Firebase 작업 기록·메모는 유지됩니다."))return;
-   resetWatch();busy=true;converted=null;ticket="";controls();
+   resetWatch();busy=true;converted=null;ticket="";clearingProgress=true;progress(3);controls();
    stats.textContent="선택한 파트의 지도 리스트를 비웁니다.";
    try{
-    notice(msg,"선택한 파트의 최신 목록을 확인하는 중…");
+    report("선택한 파트의 최신 목록을 확인하는 중…");
     const base=await api("/api/publish/preview",{method:"POST",body:{part}});
     if(closed)return;
-    notice(msg,"선택한 파트의 지도 리스트를 비우는 중…");
+    report("선택한 파트의 지도 리스트를 비우는 중…");
     const result=await api("/api/publish/clear",{method:"POST",body:{part,confirmPart:part,ticket:base.ticket}});
     if(closed)return;
     if(result?.name!==INDEX_NAMES[part]||!/^[0-9a-f]{64}$/.test(result.expected||""))
      throw Error("리스트 삭제 결과를 확인하지 못했습니다.");
     pending={name:result.name,expected:result.expected,changed:result.changed,clear:true};void verifyDeployment();
-   }catch(e){if(!closed)notice(msg,e.message==="메뉴 경로를 찾을 수 없습니다."?"관리 함수 업데이트를 먼저 적용하세요.":e.message,true);}
+   }catch(e){if(!closed)report(e.message==="메뉴 경로를 찾을 수 없습니다."?"관리 함수 업데이트를 먼저 적용하세요.":e.message,true);}
    finally{busy=false;if(!closed)controls();}
   }
   async function publish(){
    if(busy||rule||!converted||!confirm(PARTS[part]+" "+num(converted.report.rows)+"건을 지도에 반영할까요?"))return;
-   busy=true;controls();let committing=false;
-   try{notice(msg,"지도 배포 확인값을 준비하는 중…");
+   busy=true;clearingProgress=false;progress(3);controls();let committing=false;
+   try{report("지도 배포 확인값을 준비하는 중…");
     const prepared=await prepareMapPublish(part,converted.files);
     const receipts=[];for(const [i,f] of prepared.files.entries()){
-     if(closed)return;notice(msg,"지도 파일 전송 "+(i+1)+" / "+prepared.files.length);
+     if(closed)return;report("지도 파일 전송 "+(i+1)+" / "+prepared.files.length);
      const q=new URLSearchParams({part,name:f.name}),r=await api("/api/publish/blob?"+q,{method:"POST",body:new Blob([f.bytes],{type:"application/octet-stream"}),headers:{"X-KDN-Preview":ticket}});receipts.push(r.receipt);
     }
-    if(closed)return;committing=true;notice(msg,"선택한 파트를 한 번에 반영하는 중…");
+    if(closed)return;committing=true;report("선택한 파트를 한 번에 반영하는 중…");
     const result=await api("/api/publish/commit",{method:"POST",body:{part,ticket,receipts}});
     converted=null;ticket="";
     if(!closed){pending={name:prepared.name,expected:prepared.expected,changed:result.changed,checks:prepared.checks};void verifyDeployment();}
-   }catch(e){converted=null;ticket="";if(!closed)notice(msg,e.message+(committing?" 최종 반영 여부를 확인한 뒤 다시 검사하세요.":" 다시 검사한 뒤 시도하세요."),true);}
+   }catch(e){converted=null;ticket="";if(!closed)report(e.message+(committing?" 최종 반영 여부를 확인한 뒤 다시 검사하세요.":" 다시 검사한 뒤 시도하세요."),true);}
    finally{busy=false;if(!closed)controls();}
   }
-  controls();notice(msg,rule);
+  controls();report(rule);
  }
  function workers(part=me.parts[0]){
   const gen=++seq,el=head("작업자관리","파트별 명단에서 작업자의 담당 범위와 사용 상태를 변경합니다.");
@@ -386,7 +406,7 @@ export function mount(host,options){
   try{leave();}catch(error){console.error("이전 관리자 화면 정리 실패",error);}
   const h=location.hash.slice(1);if(h==="lp"&&lpOwner){
  const el=head("LP 검침자료 업로드","LP1 · LP2 · LP3 · DCU 시트가 있는 엑셀을 선택하세요.");
- const gen=seq;import("./lp-ui.js?v=lp-design-v70").then(m=>{if(seq===gen)cleanup=m.upload(el);}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
+ const gen=seq;import("./lp-ui.js?v=lp-progress-v71").then(m=>{if(seq===gen)cleanup=m.upload(el);}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
  }else if(h==="notices")notices();else if(h==="history")historyView();else if(h==="workfiles")workFiles();else if(h==="upload")upload();else if(h==="workers")workers();else if(h==="permissions"&&me.owner)permissions();else home();
  }
  window.addEventListener("hashchange",route);route();
