@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>KDN MAP · 검침·설비 조회</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#162942;font:16px/1.55 system-ui,sans-serif}main{max-width:680px;margin:7vh auto;padding:24px}section{background:white;border:1px solid #dce3eb;border-radius:16px;padding:25px}h1{line-height:1.2;margin:.3em 0}.tag{font-size:.83rem;font-weight:700;color:#275b91}label{display:block;font-weight:700}input{width:100%;font:inherit;padding:10px;border:1px solid #70849a;border-radius:8px;margin:6px 0 14px}button{padding:10px 16px;border:0;border-radius:8px;background:#174c80;color:white;font:inherit;font-weight:700;cursor:pointer}button:disabled{opacity:.6;cursor:default}li{margin:.35em 0;overflow-wrap:anywhere}a{color:#174c80}#status{min-height:1.5em}.fail{color:#a12727}.pass{color:#175939}
+
+select{font:inherit;padding:8px;border-radius:6px;margin:8px 0}article{border-top:1px solid #dce3eb;padding:10px 0}#more{margin-top:12px}h2{font-size:1.1rem}output{display:block}label{margin-top:8px}
+</style>
+</head>
+<body><main><section>
+<div class="tag">KDN MAP · 관리자 시험</div>
+<h1>검침·설비 조회</h1>
+<p>계약번호, 계기번호, 모뎀 MAC 또는 DCU ID로 조회합니다.</p>
+<form id="search" hidden>
+<label for="kind">검색 기준</label>
+<select id="kind">
+<option value="contract">계약번호</option><option value="meter">계기번호</option>
+<option value="mac">모뎀 MAC</option><option value="dcu">DCU ID</option>
+</select>
+<label for="key">검색할 번호</label>
+<input id="key" required maxlength="128" autocomplete="off" spellcheck="false">
+<button id="run">조회</button>
+</form>
+<p id="status" role="status" aria-live="polite">로그인 확인 중…</p>
+<output id="results" aria-live="polite"></output>
+<button id="more" type="button" hidden>다음 30건</button>
+<p><a href="./index.html">KDN MAP 돌아가기</a></p>
+</section></main>
+<script type="module">
+import { API_BASE, FIREBASE_CONFIG } from "./portal-config.js";
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js";
+import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+
+const endpoint="https://kdn-map-lookup.woojin1028.workers.dev/real-search";
+const $=id=>document.getElementById(id);
+const form=$("search"), status=$("status"), results=$("results"), more=$("more"), run=$("run");
+let version, offset, current, serial=0, authorized=null;
+function setStatus(text){status.textContent=text;}
+function clear(){results.replaceChildren();more.hidden=true;version=null;offset=null;current=null;}
+function item(tag,text,parent=results){const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;}
+const faults={
+  LOGIN_REQUIRED:"KDN MAP에 다시 로그인해 주세요.", ACCESS_DENIED:"김우진 계정에서만 조회할 수 있습니다.",
+  REAL_DATA_NOT_READY:"실제 검색자료가 아직 반영되지 않았습니다. PC에서 R2 일괄 업로드를 완료해 주세요.",
+  DATA_VERSION_CHANGED:"검색자료가 새로 반영되었습니다. 조회 버튼을 다시 눌러 주세요.",
+  REAL_DATA_READ_FAILED:"압축 검색자료를 읽지 못했습니다.",
+  PERMISSION_SERVER_UNREACHABLE:"Firebase 권한 서버에 연결하지 못했습니다.",
+  PERMISSION_CHECK_UNAVAILABLE:"Firebase 권한 확인이 일시적으로 실패했습니다."
+};
+async function search(next=false){
+  const user=authorized;
+  if(!user) return;
+  if(!next){
+    clear();
+    current={kind:$("kind").value,key:$("key").value.trim()};
+  }
+  if(!current?.key){setStatus("검색할 번호를 입력해 주세요.");return;}
+  const n=++serial;
+  run.disabled=true;more.disabled=true;
+  setStatus("조회 중…");
+  try{
+    const token=await user.getIdToken();
+    if(n!==serial || user!==authorized) return;
+    const res=await fetch(endpoint,{method:"POST",credentials:"omit",redirect:"error",cache:"no-store",
+      headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      body:JSON.stringify({...current,...(next?{offset,version}:{})})});
+    const data=await res.json().catch(()=>null);
+    if(n!==serial || user!==authorized) return;
+    if(!res.ok || !data){
+      more.hidden=true;
+      if(data?.error==="DATA_VERSION_CHANGED") clear();
+      throw Error((faults[data?.error] || "조회에 실패했습니다.")+
+        (data?.error?" ("+data.error+")":" (HTTP "+res.status+")"));
+    }
+    version=data.version;offset=data.next_offset;
+    if(!next){
+      const d=new Date(data.built_at);
+      item("p","자료 변환 시각: "+(data.built_at&&!isNaN(d)?d.toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"미확인"));
+      if(data.dcu_state) item("p","DCU 상태: "+data.dcu_state);
+      if(data.dcu_connections?.length){
+        item("h2","연결된 DCU");
+        for(const a of data.dcu_connections) item("div",a.dcu+" · "+(a.dcu_state||"미확인"));
+      }
+    }
+    for(const r of data.rows){
+      const card=item("article","");
+      item("strong","계기번호 "+(r.meter||"미확인")+" · "+r.reading,card);
+      item("div",[r.contract&&"계약번호 "+r.contract,r.mac&&"MAC "+r.mac,r.network,
+        r.dcu&&"DCU "+r.dcu+" · "+(r.dcu_state||"미확인")].filter(Boolean).join(" / "),card);
+    }
+    more.hidden=offset===null;
+    setStatus(data.total?("일치하는 계기 "+data.total.toLocaleString()+"건"):"일치하는 계기가 없습니다.");
+  }catch(e){if(n===serial) setStatus(e.message);}
+  finally {if(n===serial){run.disabled=false;more.disabled=false;}}
+}
+form.addEventListener("submit",e=>{e.preventDefault();void search();});
+more.addEventListener("click",()=>void search(true));
+if(location.origin==="https://kdngyeonggi.github.io"){
+  const auth=getAuth(initializeApp(FIREBASE_CONFIG));
+  onAuthStateChanged(auth,async user=>{
+    authorized=null;form.hidden=true;run.disabled=false;more.disabled=false;clear();
+    const n=++serial;
+    if(!user){setStatus("KDN MAP에 먼저 로그인한 뒤 이 페이지를 다시 열어 주세요.");return;}
+    try{
+      const token=await user.getIdToken();
+      const res=await fetch(API_BASE.replace(/\/$/,"")+"/api/me",{headers:{Authorization:"Bearer "+token},
+        redirect:"error",cache:"no-store",credentials:"omit"});
+      const me=res.ok?await res.json():null;
+      if(n!==serial) return;
+      if(me?.owner!==true||me.name!=="김우진"||me.role!=="admin"||me.blocked!==false){
+        setStatus("김우진 계정에서만 조회할 수 있습니다.");return;
+      }
+      authorized=user;form.hidden=false;setStatus("검색할 번호를 입력하세요.");
+    }catch{if(n===serial) setStatus("로그인 권한을 확인하지 못했습니다. 잠시 후 새로고침해 주세요.");}
+  });
+}else setStatus("이 파일은 KDN MAP의 웹 주소에서 열어야 합니다.");
+</script>
+</body></html>
