@@ -386,7 +386,7 @@ export function mount(host,options){
   try{leave();}catch(error){console.error("이전 관리자 화면 정리 실패",error);}
   const h=location.hash.slice(1);if(h==="lp"&&lpOwner){
  const el=head("LP 검침자료 업로드","LP1 · LP2 · LP3 · DCU 시트가 있는 엑셀을 선택하세요.");
- const gen=seq;import("./lp-ui.js?v=69").then(m=>{if(seq===gen)cleanup=m.upload(el);}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
+ const gen=seq;import("./lp-ui.js?v=lp-design-v70").then(m=>{if(seq===gen)cleanup=m.upload(el);}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
  }else if(h==="notices")notices();else if(h==="history")historyView();else if(h==="workfiles")workFiles();else if(h==="upload")upload();else if(h==="workers")workers();else if(h==="permissions"&&me.owner)permissions();else home();
  }
  window.addEventListener("hashchange",route);route();
