@@ -72,7 +72,9 @@ export function mount(host,options){
  const {me,api,connected}=options;let seq=0,cleanup=()=>{},resetLock=false;
  if(me.role!=="admin"||me.blocked)throw Error("관리자 계정만 사용할 수 있습니다.");
  const adminMenu=["permissions","권한관리","관리자 명단과 파트별 관리 범위를 지정해요.","ACCESS CONTROL","admc",'<path d="M12 2 4 5v6c0 5 3 8 8 11 5-3 8-6 8-11V5z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>'];
- const shown=me.owner?[...menus,adminMenu]:menus;
+ const lpOwner=me.owner===true&&me.name==="김우진"&&me.blocked===false;
+ const lpMenu=["lp","LP 검침자료 업로드","검침 엑셀을 올려 전체 파트의 LP 검색자료를 교체합니다.","LP DATA","uplc",menus.find(m=>m[0]==="upload")[5]];
+ const shown=me.owner?[...menus,...(lpOwner?[lpMenu]:[]),adminMenu]:menus;
  const action=(el,key,fn)=>{const b=el.querySelector('[data-act="'+key+'"]');if(b)b.onclick=fn;return b;};
  const has=cap=>me.capabilities.includes(cap);
  function shell(body){host.innerHTML='<div class="frame"><header class="topbar"><div class="brand"><i class="brandmark">K</i><span>KDN MAP</span><span class="wordgap">경기 업무 공간</span></div><div class="identity"><span class="badge"><i class="dot"></i>관리자</span><span class="idname">'+esc(me.name)+'</span>'+btn("로그아웃","exit","plain")+'</div></header><div id="stage">'+body+'</div><footer class="foot"><span>KDN MAP · 경기 현장 운영</span><span>© 김우진</span></footer></div>';action(host,"exit",options.logout);return host.querySelector("#stage");}
@@ -378,10 +380,14 @@ export function mount(host,options){
  }
 
  function route(){
+  if(host.querySelector('[data-lp-busy="yes"]')){if(location.hash!=="#lp")history.replaceState(null,"","#lp");return;}
   if(resetLock){if(location.hash!=="#workfiles")history.replaceState(null,"","#workfiles");return;}
   ++seq;const leave=cleanup;cleanup=()=>{};
   try{leave();}catch(error){console.error("이전 관리자 화면 정리 실패",error);}
-  const h=location.hash.slice(1);if(h==="notices")notices();else if(h==="history")historyView();else if(h==="workfiles")workFiles();else if(h==="upload")upload();else if(h==="workers")workers();else if(h==="permissions"&&me.owner)permissions();else home();
+  const h=location.hash.slice(1);if(h==="lp"&&lpOwner){
+ const el=head("LP 검침자료 업로드","LP1 · LP2 · LP3 · DCU 시트가 있는 엑셀을 선택하세요.");
+ const gen=seq;import("./lp-ui.js?v=69").then(m=>{if(seq===gen)cleanup=m.upload(el);}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
+ }else if(h==="notices")notices();else if(h==="history")historyView();else if(h==="workfiles")workFiles();else if(h==="upload")upload();else if(h==="workers")workers();else if(h==="permissions"&&me.owner)permissions();else home();
  }
  window.addEventListener("hashchange",route);route();
 }

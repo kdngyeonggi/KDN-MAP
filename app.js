@@ -2601,6 +2601,9 @@ function createMapTypeControl() {
     };
     control.appendChild(button);
   });
+  const lp=document.createElement("button");lp.type="button";lp.textContent="LP확인";
+  lp.onclick=async()=>{try{(await import("./lp-ui.js?v=69")).lookup();}catch{alert("LP확인 화면을 불러오지 못했습니다.");}};
+  control.appendChild(lp);
   syncMapTypeButtons(control);
   return control;
 }
