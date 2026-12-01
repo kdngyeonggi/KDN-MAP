@@ -4,7 +4,7 @@ async function api(path,body){
  const user=getAuth().currentUser;if(!user)throw Error("다시 로그인해 주세요.");
  const raw=body instanceof ArrayBuffer;
  const r=await fetch(base+path,{method:"POST",cache:"no-store",redirect:"error",credentials:"omit",headers:{Authorization:"Bearer "+await user.getIdToken(),"Content-Type":raw?"application/octet-stream":"application/json"},body:raw?body:JSON.stringify(body||{})});
- const j=await r.json();if(!r.ok)throw Error(({DCU_PREFIX_AMBIGUOUS:"앞 8자리가 같은 DCU가 여러 개입니다. 전체 번호를 입력하세요.",ACCESS_DENIED:"사용 권한이 없습니다.",DATA_VERSION_CHANGED:"자료가 변경됐습니다. 다시 시도해 주세요.",UPLOAD_INCOMPLETE:"일부 파일이 누락돼 적용하지 않았습니다."})[j.error]||j.error||("HTTP "+r.status));return j;
+ const j=await r.json();if(!r.ok)throw Error(({DCU_PREFIX_AMBIGUOUS:"앞 8자리가 같은 DCU가 여러 개입니다. 전체 번호를 입력하세요.",ACCESS_DENIED:"사용 권한이 없습니다.",DATA_VERSION_CHANGED:"자료가 변경됐습니다. 다시 시도해 주세요.",HIGH_DATA_NOT_READY:"고압 LP자료가 아직 등록되지 않았습니다.",REAL_DATA_NOT_READY:"공통 LP자료가 아직 등록되지 않았습니다.",UPLOAD_INCOMPLETE:"일부 파일이 누락돼 적용하지 않았습니다."})[j.error]||j.error||("HTTP "+r.status));return j;
 }
 
 function styles(){
@@ -70,39 +70,46 @@ function styles(){
 }
 
 export function upload(el){
+ let cleanup=()=>{};function render(scope){cleanup();cleanup=mountUpload(el,scope,render);}render('common');return ()=>cleanup();
+}
+function mountUpload(el,scope,onScope){
+ const high=scope==='high',prefix=high?'/hv-upload/':'/lp-upload/';
  styles();
- el.innerHTML=`<div class="lp-upload"><div class="lp-upload-grid"><section class="panel"><div class="tinylabel">01 / SOURCE</div><h3>검침자료 엑셀</h3><p class="mini">전체 파트의 LP 검색자료를 새 엑셀로 교체합니다.</p><div class="lp-sheetlist"><span>LP1</span><span>LP2</span><span>LP3</span><span>DCU</span></div><label class="drop lp-drop"><i class="lp-source-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3h9l5 5v13H5zM14 3v5h5M12 17V10m-3 3 3-3 3 3"/></svg></i><strong>엑셀 파일 선택</strong><span>클릭하여 검침자료를 선택하세요 · .xlsx</span><input aria-label="검침자료 엑셀 파일 선택" type="file" accept=".xlsx"></label><div class="lp-fileinfo">선택한 파일 없음</div><button class="primary wide">변환 및 반영</button><p class="mini" style="margin-top:12px">완료될 때까지 이 화면을 열어 두세요.</p></section><section class="panel"><div class="tinylabel">02 / PROGRESS</div><h3>자료 반영 현황</h3><p class="mini">변환부터 검색자료 적용까지 확인하세요.</p><ol class="lp-progress"><li>엑셀 열기 · 변환 준비</li><li>시트 검사 · 자료 변환</li><li>Cloudflare 자료 전송</li><li>업로드 검증 · 적용 완료</li></ol><p class="lp-upload-status" role="status" aria-live="polite">파일을 선택하면 자료 반영을 시작할 수 있습니다.</p></section></div></div>`;
- const f=el.querySelector("input"),btn=el.querySelector("button"),msg=el.querySelector("[role=status]");let w,busy=false;
+ el.innerHTML=`<div class="lp-upload"><section class="panel"><div class="tinylabel">LP DATA / TARGET</div><h3>업로드할 자료</h3><div class="chips"><button type="button" data-lp-scope="common" aria-pressed="${!high}">공통 LP자료</button><button type="button" data-lp-scope="high" aria-pressed="${high}">고압 LP자료</button></div><p class="mini" style="margin-top:10px">${high?'고압 파트 전용 · 첫 번째 시트의 A~G열':'보강공사 · 저압 · 보강공사_중계표 전용 · LP1 / LP2 / LP3 / DCU 시트'}</p></section><div class="lp-upload-grid"><section class="panel"><div class="tinylabel">01 / SOURCE</div><h3>검침자료 엑셀</h3><p class="mini">${high?"고압":"공통"} LP 검색자료만 새 엑셀로 교체합니다.</p><div class="lp-sheetlist">${high?"<span>고압 · 첫 번째 시트</span>":"<span>LP1</span><span>LP2</span><span>LP3</span><span>DCU</span>"}</div><label class="drop lp-drop"><i class="lp-source-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3h9l5 5v13H5zM14 3v5h5M12 17V10m-3 3 3-3 3 3"/></svg></i><strong>엑셀 파일 선택</strong><span>클릭하여 검침자료를 선택하세요 · .xlsx</span><input aria-label="검침자료 엑셀 파일 선택" type="file" accept=".xlsx"></label><div class="lp-fileinfo">선택한 파일 없음</div><button class="primary wide">변환 및 반영</button><p class="mini" style="margin-top:12px">완료될 때까지 이 화면을 열어 두세요.</p></section><section class="panel"><div class="tinylabel">02 / PROGRESS</div><h3>자료 반영 현황</h3><p class="mini">변환부터 검색자료 적용까지 확인하세요.</p><ol class="lp-progress"><li>엑셀 열기 · 변환 준비</li><li>시트 검사 · 자료 변환</li><li>Cloudflare 자료 전송</li><li>업로드 검증 · 적용 완료</li></ol><p class="lp-upload-status" role="status" aria-live="polite">파일을 선택하면 자료 반영을 시작할 수 있습니다.</p></section></div></div>`;
+ const f=el.querySelector("input"),btn=el.querySelector(".primary"),msg=el.querySelector("[role=status]");let w,busy=false;
  const set=t=>{msg.textContent=t;const phase=Number(/^(\d)\/4/.exec(t)?.[1]||0),done=t.startsWith("검침자료 적용 완료");msg.dataset.state=done?"done":/중단|중지|못했습니다/.test(t)?"error":"progress";if(phase||done)el.querySelectorAll('.lp-progress li').forEach((li,i)=>{li.dataset.done=String(done||i+1<phase);li.dataset.active=String(!done&&i+1===phase);});};
  f.onchange=()=>{const file=f.files[0];el.querySelector('.lp-fileinfo').textContent=file?file.name+' · '+(file.size/1024/1024).toLocaleString('ko-KR',{maximumFractionDigits:1})+' MB':'선택한 파일 없음';if(!busy)set(file?'파일이 준비되었습니다. 변환 및 반영을 눌러주세요.':'파일을 선택하세요.');};
- function lock(v){busy=v;btn.disabled=f.disabled=v;el.dataset.lpBusy=v?"yes":"no";for(const selector of ['[data-act="back"]','[data-act="exit"]']){const button=document.querySelector(selector);if(button)button.disabled=v;}}
+ function lock(v){busy=v;btn.disabled=f.disabled=v;el.dataset.lpBusy=v?"yes":"no";el.querySelectorAll("[data-lp-scope]").forEach(b=>b.disabled=v);for(const selector of ['[data-act="back"]','[data-act="exit"]']){const button=document.querySelector(selector);if(button)button.disabled=v;}}
  const unload=e=>{if(busy){e.preventDefault();e.returnValue="";}};window.addEventListener("beforeunload",unload);
  btn.onclick=()=>{
  const file=f.files[0];if(!file||!file.name.toLowerCase().endsWith(".xlsx"))return set("검침자료 .xlsx 파일을 선택하세요.");
- lock(true);set("1/4 변환 준비 중…");w=new Worker(new URL("./lp-process.js?v=69",import.meta.url));
+ lock(true);set("1/4 변환 준비 중…");w=new Worker(new URL("./lp-process.js?v=high-lp-v72",import.meta.url));
  const stop=()=>{w?.terminate();w=null;lock(false);};
  w.onerror=()=>{stop();set("처리가 중단되었습니다. 최신 Edge 또는 Chrome에서 PC 여유 공간과 배포 상태를 확인하세요.");};
  w.onmessage=async({data:d})=>{
  if(d.type==="progress")return set(d.text);
  if(d.type==="rpc"){
- const path="/lp-upload/"+d.op+(d.version?"?v="+encodeURIComponent(d.version):"")+(d.key?"&key="+encodeURIComponent(d.key)+"&sizes="+d.lengths.join(","):"");
+ const path=prefix+d.op+(d.version?"?v="+encodeURIComponent(d.version):"")+(d.key?"&key="+encodeURIComponent(d.key)+"&sizes="+d.lengths.join(","):"");
  try{const result=await api(path,d.bytes??(d.op==="commit"?{inventory:d.inventory,rows:d.rows}:{}));w?.postMessage({id:d.id,result});}catch(e){w?.postMessage({id:d.id,error:e.message});}return;
  }
  if(d.type==="error"){stop();set("중단: "+d.text);return;}
  if(d.type==="done"){
  const {rows,version}=d.result;let extra="";set("새 자료 적용 완료 · 이전 자료 정리 중…");
- try{while((await api("/lp-upload/clean?v="+version)).more){}}catch{extra=" · 이전 자료 정리 상태 확인 필요";}
- stop();set("검침자료 적용 완료 · "+Object.entries(rows).map(([k,n])=>k+" "+n.toLocaleString()+"건").join(" / ")+extra);
+ try{while((await api(prefix+"clean?v="+version)).more){}}catch{extra=" · 이전 자료 정리 상태 확인 필요";}
+ stop();set("검침자료 적용 완료 · "+Object.entries(rows).map(([k,n])=>(k==="HV"?"고압":k)+" "+n.toLocaleString()+"건").join(" / ")+extra);
  }};
- w.postMessage({file});
+ w.postMessage({file,scope});
  };
+ for(const b of el.querySelectorAll("[data-lp-scope]"))b.onclick=()=>{if(!busy)onScope(b.dataset.lpScope);};
  return ()=>{window.removeEventListener("beforeunload",unload);w?.terminate();};
 }
-export function lookup(){
+export function lookup(part){
+ const high=part==="high_voltage",endpoint=high?"/hv-search":"/lp-search";
  styles();
  if(document.querySelector("#kdn-lp"))return;
  const d=document.createElement("dialog");d.id="kdn-lp";d.setAttribute('aria-labelledby','lp-title');
  d.innerHTML='<header class="lp-head"><div><span class="lp-eyebrow">KDN MAP · LP LOOKUP</span><h2 id="lp-title">LP확인</h2><p>검침상태와 연결 장비를 한눈에 확인하세요.</p></div><button class="lp-close" type="button" aria-label="닫기">×</button></header><div class="lp-body"><form class="lp-searchbox"><label class="lp-searchlabel" for="lp-key">조회할 장비 검색</label><div class="lp-searchrow"><select aria-label="검색 종류"><option value="meter">계기번호</option><option value="contract">계약번호</option><option value="mac">모뎀 MAC</option><option value="dcu">DCU ID(전산화번호)</option></select><input id="lp-key" aria-label="검색할 번호" placeholder="검색할 번호" autocomplete="off"><button class="lp-searchbtn">검색</button></div></form><p class="lp-status" role="status" aria-live="polite">계기번호, 계약번호, 모뎀 MAC 또는 DCU를 검색하세요.</p><section class="lp-results"></section><button class="more lp-more" hidden>더 보기</button></div>';
+ if(high){d.querySelector('#lp-title').textContent='고압 LP확인';d.querySelector('.lp-head p').textContent='고압 계기의 운전·검침·통신 상태를 확인하세요.';d.querySelector('select').innerHTML='<option value="meter">계기번호</option>';d.querySelector('select').hidden=true;d.querySelector('.lp-searchrow').style.gridTemplateColumns='minmax(0,1fr) auto';d.querySelector('input').placeholder='계기번호';d.querySelector('.lp-status').textContent='고압 계기번호를 입력하세요.';}
  document.body.append(d);d.showModal();const form=d.querySelector("form"),msg=d.querySelector("[role=status]"),out=d.querySelector("section"),more=d.querySelector(".more");let gen=0,last,next=null,version;
  d.querySelector(".lp-close").onclick=()=>d.close();d.onclose=()=>{gen++;d.remove();};
  function field(host,title,value,copy=false){if(!value)return;const line=document.createElement("div");line.className="lp-field";const label=document.createElement('span'),text=document.createElement('span');label.className='lp-label';label.textContent=title;text.className='lp-value';text.textContent=value;if(title==='검침상태'||title==='DCU 상태'){text.classList.add('lp-chip');text.classList.add(value==='검침성공'||value==='정상'?'ok':'fail');}line.append(label,text);if(copy){const b=document.createElement("button");b.className='lp-copy';b.type="button";b.textContent="복사";b.setAttribute('aria-label',title+' 복사');b.onclick=async()=>{try{await navigator.clipboard.writeText(String(value));b.textContent="복사됨";}catch{msg.textContent="복사하지 못했습니다. 값을 선택해 복사해 주세요.";}};line.append(b);}host.append(line);}
@@ -120,7 +127,7 @@ export function lookup(){
    summary.textContent="하위 계기 확인 · "+group.count+"대";list.className="lp-meter-list";status.className="lp-inline-status";btn.className="lp-more";btn.textContent="더 보기";btn.hidden=true;block.append(details);details.append(summary,list,status,btn);
    let loaded=false,offset=0,busy=false;
    async function load(){if(busy||offset===null)return;busy=true;btn.disabled=true;status.textContent="조회 중…";
-    try{const hit=await api("/lp-search",{kind:"dcu",view:"meters",key:j.dcu,mac:group.mac,version:j.version,offset});
+    try{const hit=await api(endpoint,{kind:"dcu",view:"meters",key:j.dcu,mac:group.mac,version:j.version,offset});
      if(n!==gen)return;
      for(const row of hit.rows){const item=document.createElement("div");item.className="lp-meter";list.append(item);field(item,"계기번호",row.meter,true);field(item,"계약번호",row.contract,true);field(item,"검침상태",row.reading);}
      loaded=true;offset=hit.next_offset;btn.hidden=offset===null;btn.textContent="더 보기";status.textContent="";
@@ -129,10 +136,10 @@ export function lookup(){
   }
  }
  async function go(append){const n=++gen;if(!append){last={kind:form.querySelector("select").value,key:form.querySelector("input").value.trim()};if(last.kind==="mac"||last.kind==="dcu")last.key=last.key.toUpperCase();next=null;version=null;out.replaceChildren();}more.hidden=true;if(!last.key){msg.textContent="검색할 번호를 입력하세요.";return;}msg.textContent="조회 중…";
- try{if(last.kind==="dcu"){const j=await api("/lp-search",{...last,view:"modems"});if(n===gen){if(!Array.isArray(j.modems))throw Error("Cloudflare Worker 업데이트를 먼저 적용해 주세요.");modemList(j,n);}return;}
- const j=await api("/lp-search",append?{...last,offset:next,version}:last);if(n!==gen)return;
+ try{if(last.kind==="dcu"){const j=await api(endpoint,{...last,view:"modems"});if(n===gen){if(!Array.isArray(j.modems))throw Error("Cloudflare Worker 업데이트를 먼저 적용해 주세요.");modemList(j,n);}return;}
+ const j=await api(endpoint,append?{...last,offset:next,version}:last);if(n!==gen)return;
  if(!append&&last.kind==="dcu"&&j.dcu_state){field(out,"DCU ID(전산화번호)",last.key,true);field(out,"DCU 상태",j.dcu_state);}
- for(const r of j.rows){const card=document.createElement("article");card.className="lp-card";for(const [k,label] of [["meter","계기번호"],["contract","계약번호"],["mac","모뎀 MAC"],["dcu","DCU ID(전산화번호)"]])field(card,label,r[k],true);field(card,"검침상태",r.reading);field(card,"DCU 상태",r.dcu_state);field(card,"인입망통신",r.network);out.append(card);}
+ for(const r of j.rows){const card=document.createElement("article");card.className="lp-card";if(high){for(const [k,label] of [['meter','계기번호'],['operation','운전상태'],['reading','검침상태'],['regular','정기검침상태'],['last_reading','최종검침일시'],['last_contact','최종통신일시'],['note','비고']])field(card,label,r[k]||'-',k==='meter');}else{for(const [k,label] of [["meter","계기번호"],["contract","계약번호"],["mac","모뎀 MAC"],["dcu","DCU ID(전산화번호)"]])field(card,label,r[k],true);field(card,"검침상태",r.reading);field(card,"DCU 상태",r.dcu_state);field(card,"인입망통신",r.network);}out.append(card);}
  msg.textContent="일치하는 계기 "+j.total.toLocaleString()+"건";next=j.next_offset;version=j.version;more.hidden=next==null;
  }catch(e){if(n===gen)msg.textContent=e.message;}}
  form.onsubmit=e=>{e.preventDefault();go(false);};more.onclick=()=>go(true);form.querySelector("input").focus();
