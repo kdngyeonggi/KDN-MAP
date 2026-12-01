@@ -2955,15 +2955,40 @@ function renderReinforcementSheetDetails(headings, rows, meterValues) {
     return [...cells.slice(0, 8), numberCandidate, nameCandidate];
   });
   if (values.some(row => row.length !== columns.length)) return "<p>상세정보를 읽지 못했습니다. 지도를 새로고침해 주세요.</p>";
-  const common = [1, 2, 3, 4, 8, 9].filter(i => values.every(row => row[i] === values[0][i]));
-  const field = (row, i) => infoRowWithCopy(headings[i], row[i], headings[i] || columns[i] + "열", i === 3 || i === 4);
-  const perMeter = [7, 0, 5, 6, ...[1, 2, 3, 4, 8, 9].filter(i => !common.includes(i))];
-  return `<div class="common-meter-info">${common.map(i => field(values[0], i)).join("")}</div>` +
+  // Share base-address and pole fields once within the existing address bucket.
+  // Keep source rows, bucket indices and status identities unchanged.
+  const common = [1, 2, 3, 4, 8, 9];
+  const commonValue = i => [...new Set(values.map(row => {
+    const value = String(row[i] ?? "").trim();
+    return i === 3 || i === 4 ? getBaseAddressLabel(value) : value;
+  }).filter(Boolean))].join(" / ");
+  const addressTail = value => {
+    const text = String(value || "").normalize("NFKC").replace(/\s+/g, " ").trim()
+      .replace(/^\s*(?:\[\d{5}\]|\(\d{5}\)|\d{5})\s*/, "");
+    const match = text.match(/(?:^|\s)(?:산\s*)?\d+(?:-\d*)?(?:번지)?(?=$|\s)/);
+    return match ? text.slice((match.index || 0) + match[0].length).trim() : "";
+  };
+  const compactField = (row, i) => {
+    const value = String(row[i] ?? "").trim();
+    if (!value && i !== 7) return "";
+    const raw = encodeURIComponent(value).replaceAll("'", "%27");
+    const label = headings[i] || columns[i] + "열";
+    const rawLabel = encodeURIComponent(label).replaceAll("'", "%27");
+    return `<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
+      <div style="flex:1;min-width:0;word-break:break-word;${i === 7 ? "font-weight:700;" : "font-size:12px;color:#555;"}">${escapeHtml(label)}: ${escapeHtml(value || "-")}</div>
+      <button onclick="copyFieldValue(decodeURIComponent('${raw}'), decodeURIComponent('${rawLabel}'))" style="border:1px solid #d1d5db;background:#fff;color:#111827;padding:3px 7px;border-radius:7px;font-size:11px;cursor:pointer;flex-shrink:0;">복사</button>
+    </div>`;
+  };
+  return `<div class="common-meter-info">${common.map(i => infoRowWithCopy(headings[i], commonValue(i), headings[i] || columns[i] + "열", i === 3 || i === 4)).join("")}</div>` +
     values.map((row, index) => {
       const status = meterValues[index]?.status;
+      const tails = [...new Set([addressTail(row[3]), addressTail(row[4])].filter(Boolean))];
       return `<div class="meter-item" style="margin-top:8px;padding:10px;border:1px solid #e5e7eb;border-radius:8px;">
+        ${compactField(row, 7)}
         ${status ? `<span style="font-size:11px;color:#475569;">${renderStatusPickerLabel({value: status, textContent: getStatusOptionLabel(status)})}</span>` : ""}
-        ${perMeter.map(i => field(row, i)).join("")}</div>`;
+        ${[0, 5, 6].map(i => compactField(row, i)).join("")}
+        ${tails.length ? `<div class="meter-address-detail" style="font-size:12px;color:#555;margin-top:4px;word-break:break-word;">상세주소: ${tails.map(escapeHtml).join(" / ")}</div>` : ""}
+      </div>`;
     }).join("");
 }
 
