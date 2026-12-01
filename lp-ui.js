@@ -69,13 +69,14 @@ function styles(){
 `;document.head.append(css);
 }
 
-export function upload(el){
- let cleanup=()=>{};function render(scope){cleanup();cleanup=mountUpload(el,scope,render);}render('common');return ()=>cleanup();
+export function upload(el,{scopes=["common","high"]}={}){
+ let cleanup=()=>{};function render(scope){if(!scopes.includes(scope))return;cleanup();cleanup=mountUpload(el,scope,render,scopes);}render(scopes[0]);return ()=>cleanup();
 }
-function mountUpload(el,scope,onScope){
+function mountUpload(el,scope,onScope,scopes){
  const high=scope==='high',prefix=high?'/hv-upload/':'/lp-upload/';
  styles();
  el.innerHTML=`<div class="lp-upload"><section class="panel"><div class="tinylabel">LP DATA / TARGET</div><h3>업로드할 자료</h3><div class="chips"><button type="button" data-lp-scope="common" aria-pressed="${!high}">공통 LP자료</button><button type="button" data-lp-scope="high" aria-pressed="${high}">고압 LP자료</button></div><p class="mini" style="margin-top:10px">${high?'고압 파트 전용 · 첫 번째 시트의 A~G열':'보강공사 · 저압 · 보강공사_중계표 전용 · LP1 / LP2 / LP3 / DCU 시트'}</p></section><div class="lp-upload-grid"><section class="panel"><div class="tinylabel">01 / SOURCE</div><h3>검침자료 엑셀</h3><p class="mini">${high?"고압":"공통"} LP 검색자료만 새 엑셀로 교체합니다.</p><div class="lp-sheetlist">${high?"<span>고압 · 첫 번째 시트</span>":"<span>LP1</span><span>LP2</span><span>LP3</span><span>DCU</span>"}</div><label class="drop lp-drop"><i class="lp-source-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M5 3h9l5 5v13H5zM14 3v5h5M12 17V10m-3 3 3-3 3 3"/></svg></i><strong>엑셀 파일 선택</strong><span>클릭하여 검침자료를 선택하세요 · .xlsx</span><input aria-label="검침자료 엑셀 파일 선택" type="file" accept=".xlsx"></label><div class="lp-fileinfo">선택한 파일 없음</div><button class="primary wide">변환 및 반영</button><p class="mini" style="margin-top:12px">완료될 때까지 이 화면을 열어 두세요.</p></section><section class="panel"><div class="tinylabel">02 / PROGRESS</div><h3>자료 반영 현황</h3><p class="mini">변환부터 검색자료 적용까지 확인하세요.</p><ol class="lp-progress"><li>엑셀 열기 · 변환 준비</li><li>시트 검사 · 자료 변환</li><li>Cloudflare 자료 전송</li><li>업로드 검증 · 적용 완료</li></ol><p class="lp-upload-status" role="status" aria-live="polite">파일을 선택하면 자료 반영을 시작할 수 있습니다.</p></section></div></div>`;
+ for(const b of el.querySelectorAll("[data-lp-scope]"))if(!scopes.includes(b.dataset.lpScope))b.remove();
  const f=el.querySelector("input"),btn=el.querySelector(".primary"),msg=el.querySelector("[role=status]");let w,busy=false;
  const set=t=>{msg.textContent=t;const phase=Number(/^(\d)\/4/.exec(t)?.[1]||0),done=t.startsWith("검침자료 적용 완료");msg.dataset.state=done?"done":/중단|중지|못했습니다/.test(t)?"error":"progress";if(phase||done)el.querySelectorAll('.lp-progress li').forEach((li,i)=>{li.dataset.done=String(done||i+1<phase);li.dataset.active=String(!done&&i+1===phase);});};
  f.onchange=()=>{const file=f.files[0];el.querySelector('.lp-fileinfo').textContent=file?file.name+' · '+(file.size/1024/1024).toLocaleString('ko-KR',{maximumFractionDigits:1})+' MB':'선택한 파일 없음';if(!busy)set(file?'파일이 준비되었습니다. 변환 및 반영을 눌러주세요.':'파일을 선택하세요.');};
