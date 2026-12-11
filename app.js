@@ -283,6 +283,14 @@ function usesReinforcementRules(type = activeWorkType) {
   return type === "reinforcement" || type === "low_construction";
 }
 
+function usesRegionAssignment(type = activeWorkType) {
+  return type === "reinforcement";
+}
+
+function requiresMapBranch(type = activeWorkType) {
+  return type === "low_construction";
+}
+
 function usesLowVoltageStatuses(type = activeWorkType) {
   return type === "low_voltage" || type === "relay_table";
 }
@@ -710,14 +718,14 @@ function isAdminUser() {
 }
 
 function getAllowedRegionNames() {
-  if (!usesReinforcementRules()) return [];
+  if (!usesRegionAssignment()) return [];
   if (isAdminUser()) return Object.keys(REGION_BRANCHES);
   return Array.isArray(currentPermission.regions) ? currentPermission.regions : [];
 }
 
 function getAllowedBranchSet() {
   // 저압/고압은 권역 제한 없이 해당 작업 지도 전체를 사용합니다.
-  if (!usesReinforcementRules()) return null;
+  if (!usesRegionAssignment()) return null;
   if (isAdminUser()) return null;
   const branches = new Set();
   getAllowedRegionNames().forEach(region => {
@@ -749,14 +757,14 @@ function canAccessGroup(group) {
   const groupType = group.workType || "reinforcement";
   if (groupType !== activeWorkType) return false;
   if (activeWorkType === "low_voltage") return (group.rows || []).some(canAccessRow);
-  if (!usesReinforcementRules()) return true;
+  if (!usesRegionAssignment()) return true;
   if (isAdminUser()) return true;
   const allowedBranches = getAllowedBranchSet();
   return !!(allowedBranches && getGroupBranches(group).some(branch => allowedBranches.has(branch)));
 }
 
 function applyPermissionDefaults() {
-  if (!usesReinforcementRules()) return;
+  if (!usesRegionAssignment()) return;
   if (isAdminUser()) return;
 
   const allowedRegions = getAllowedRegionNames();
@@ -1455,7 +1463,7 @@ function renderLoginStatus() {
         ? " · 개발자"
         : getCurrentUserId() === "유병걸"
           ? " · 총괄"
-          : (" · " + escapeHtml(getWorkTypeLabel()) + (isAdminUser() ? " · 관리자" : (usesReinforcementRules() ? " · " + escapeHtml(getAllowedRegionNames().join(", ") || "권한없음") : "")))}
+          : (" · " + escapeHtml(getWorkTypeLabel()) + (isAdminUser() ? " · 관리자" : (usesRegionAssignment() ? " · " + escapeHtml(getAllowedRegionNames().join(", ") || "권한없음") : "")))}
     </span>
     <button id="kdnLogoutBtn" type="button" style="border:none;background:#111827;color:#fff;border-radius:999px;padding:4px 7px;font-size:11px;cursor:pointer;">로그아웃</button>
   `;
@@ -1557,6 +1565,10 @@ function findGroupForUpdate(update) {
 }
 
 async function moveToUserLastMarker(userId) {
+  if (requiresMapBranch() && !hasActiveBranchFilter()) {
+    alert("먼저 지사를 선택하세요.");
+    return;
+  }
   const update = getWorkerLastUpdate(userId);
   if (!update || !update.groupNo) {
     alert(`${userId} 작업자의 마지막 수정 위치가 아직 없습니다.`);
@@ -1574,6 +1586,10 @@ async function moveToUserLastMarker(userId) {
     return;
   }
 
+  if (requiresMapBranch() && (!hasActiveBranchFilter() || !filterByRegionAndBranch([group]).length)) {
+    alert("작업자의 마지막 작업 위치가 선택한 지사에 없습니다.");
+    return;
+  }
   closeAdminDashboard();
   selectedMarkerGroupNo = group.n;
   currentGroupNo = group.n;
@@ -1621,7 +1637,7 @@ function renderAdminDashboardContent() {
 
 
 function renderWorkerLocationTab() {
-  if (!usesReinforcementRules()) {
+  if (!usesRegionAssignment()) {
     const workers = getWorkersForActiveWorkType();
     const workerRows = workers.map(name => {
       const update = getWorkerLastUpdate(name);
@@ -2028,7 +2044,7 @@ function getSelectedValues(name) {
 }
 
 function getSelectedRegionBranches() {
-  if (!usesReinforcementRules()) return null;
+  if (!usesRegionAssignment()) return null;
   const selectedRegions = getSelectedValues("regionFilterCheck");
   const allowedRegionNames = getAllowedRegionNames();
   const allRegion = !selectedRegions.length || selectedRegions.includes("all");
@@ -2047,7 +2063,7 @@ function getSelectedRegionBranches() {
 }
 
 function hasActiveRegionFilter() {
-  if (!usesReinforcementRules()) return false;
+  if (!usesRegionAssignment()) return false;
   if (!isAdminUser()) return true;
   const selectedRegions = getSelectedValues("regionFilterCheck");
   return selectedRegions.length && !selectedRegions.includes("all");
@@ -2133,7 +2149,7 @@ function toggleDropdown(dropdown) {
   closeAllMenus();
   menu.style.display = isOpen ? "none" : "block";
 }
-function buildMultiSelect(dropdown, name, items, allLabel, onChange) {
+function buildMultiSelect(dropdown, name, items, allLabel, onChange, { allowEmpty = false } = {}) {
   const prev = getSelectedValues(name);
   dropdown.innerHTML = "";
 
@@ -2175,7 +2191,7 @@ function buildMultiSelect(dropdown, name, items, allLabel, onChange) {
       }
 
       const current = getSelectedValues(name);
-      if (!current.length) {
+      if (!allowEmpty && !current.length) {
         const allInput = dropdown.querySelector(`input[name="${name}"][value="all"]`);
         if (allInput) {
           allInput.checked = true;
@@ -2220,7 +2236,7 @@ function buildStatusFilter() {
   buildMultiSelect(statusDropdown, "statusFilterCheck", items, "구분", refresh);
 }
 function buildRegionFilter() {
-  if (!usesReinforcementRules()) {
+  if (!usesRegionAssignment()) {
     regionDropdown.innerHTML = "";
     return;
   }
@@ -2245,7 +2261,7 @@ function buildBranchFilter() {
     ? branchMeta.filter(b => allowedBranches.has(b.name))
     : branchMeta;
 
-  const canUseAllBranch = isAdminUser() || !usesReinforcementRules();
+  const canUseAllBranch = !requiresMapBranch() && (isAdminUser() || !usesRegionAssignment());
   const items = (canUseAllBranch
     ? [{ value: "all", label: "지사 전체", checked: !current.length || current.includes("all") }]
     : [])
@@ -2254,7 +2270,7 @@ function buildBranchFilter() {
       label: b.name,
       checked: current.includes(b.name)
     })));
-  buildMultiSelect(branchDropdown, "branchFilterCheck", items, "지사", onBranchChange);
+  buildMultiSelect(branchDropdown, "branchFilterCheck", items, "지사", onBranchChange, { allowEmpty: requiresMapBranch() });
 }
 
 function updateMarkerCount(items = [], meterBaseGroups = []) {
@@ -2328,6 +2344,10 @@ function updateMarkerCount(items = [], meterBaseGroups = []) {
     });
   });
 
+  if (requiresMapBranch() && !filteredBranch) {
+    markerCountEl.textContent = "지사를 선택하면 작업 마커가 표시됩니다.";
+    return;
+  }
   markerCountEl.textContent = (!usesReinforcementRules() || filteredBranch || filteredStatus)
     ? `대상 ${items.length.toLocaleString()}개 / 계기수 ${meterCount.toLocaleString()}개`
     : "";
@@ -2448,7 +2468,7 @@ function ensureBottomDock_DISABLED() {
 
 function updateWorkTypeUIVisibility() {
   if (!regionDropdown) return;
-  regionDropdown.style.display = usesReinforcementRules() ? "" : "none";
+  regionDropdown.style.display = usesRegionAssignment() ? "" : "none";
   if (isAdminUser()) renderAdminWorkerLocationButtons();
 }
 
@@ -2855,8 +2875,8 @@ function ensureUI() {
   row4.className = "kdn-summary";
   statusSummaryEl = row4;
 
-  row2.appendChild(statusDropdown);
-  row2.appendChild(regionDropdown);
+  if (!requiresMapBranch()) row2.appendChild(statusDropdown);
+  if (!requiresMapBranch()) row2.appendChild(regionDropdown);
   row2.appendChild(branchDropdown);
 
   if (workTypeRow) bar.appendChild(workTypeRow);
@@ -2866,7 +2886,7 @@ function ensureUI() {
   bar.appendChild(row4);
   document.body.appendChild(bar);
 
-  buildStatusFilter();
+  if (!requiresMapBranch()) buildStatusFilter();
   buildRegionFilter();
   buildBranchFilter();
   applyPermissionDefaults();
@@ -3871,7 +3891,11 @@ async function showAdminWorkerLocationLabels(region) {
 }
 
 async function toggleActiveWorkTypeWorkerLocations() {
-  if (!isAdminUser() || usesReinforcementRules()) return;
+  if (!isAdminUser() || usesRegionAssignment()) return;
+  if (requiresMapBranch() && !hasActiveBranchFilter()) {
+    alert("먼저 지사를 선택하세요.");
+    return;
+  }
 
   // 같은 버튼을 다시 누르면 작업자 위치 말풍선을 해제합니다.
   if (adminWorkerLocationRegion === activeWorkType && adminWorkerLocationOverlays.length) {
@@ -3881,15 +3905,17 @@ async function toggleActiveWorkTypeWorkerLocations() {
     return;
   }
 
-  adminWorkerLocationRegion = activeWorkType;
+  const requestPart = activeWorkType;
+  adminWorkerLocationRegion = requestPart;
   clearAdminWorkerLocationLabels();
   await loadAllTiles();
+  if (activeWorkType !== requestPart || adminWorkerLocationRegion !== requestPart) return;
 
   getWorkersForActiveWorkType().forEach(userId => {
     const update = getWorkerLastUpdate(userId);
     if (!update || !update.groupNo) return;
     const group = findGroupForUpdate(update);
-    if (!group) return;
+    if (!group || (requiresMapBranch() && !filterByRegionAndBranch([group]).length)) return;
 
     const overlay = new kakao.maps.CustomOverlay({
       position: new kakao.maps.LatLng(group.y, group.x),
@@ -3952,7 +3978,7 @@ function renderAdminWorkerLocationButtons() {
   box.style.alignItems = "flex-end";
 
   // 저압/고압은 권역이 없으므로 지도 위에 작업자 위치 확인 버튼 1개만 표시합니다.
-  if (!usesReinforcementRules()) {
+  if (!usesRegionAssignment()) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "작업자 위치";
@@ -4171,6 +4197,7 @@ function getGroupSearchText(group) {
 }
 
 function filterGroups() {
+  if (requiresMapBranch() && !hasActiveBranchFilter()) return [];
   const selectedStatuses = getSelectedValues("statusFilterCheck");
   const query = (appliedSearchQuery || "").trim().toLowerCase();
   const bounds = getPlainBounds();
@@ -4201,6 +4228,7 @@ function filterGroups() {
 
 
 function getMeterCountBaseGroups() {
+  if (requiresMapBranch() && !hasActiveBranchFilter()) return [];
   const query = (appliedSearchQuery || "").trim().toLowerCase();
 
   let source = groups.filter(canAccessGroup);
@@ -4322,6 +4350,10 @@ async function refresh() {
   markerRenderGeneration += 1;
   const generation = ++refreshGeneration;
   const dataset = loadedTiles;
+  if (requiresMapBranch() && !hasActiveBranchFilter()) {
+    await drawMarkers([], generation, dataset);
+    return;
+  }
   const selectedStatuses = getSelectedValues("statusFilterCheck");
   const query = (appliedSearchQuery || "").trim();
   const filteredArea = hasActiveBranchFilter() || hasActiveRegionFilter();
@@ -4371,6 +4403,16 @@ async function onAreaFilterChange() {
 }
 
 async function onBranchChange() {
+  if (requiresMapBranch()) {
+    adminWorkerLocationRegion = null;
+    clearAdminWorkerLocationLabels();
+    updateAdminRegionButtonState();
+    if (!hasActiveBranchFilter()) {
+      closeInfo();
+      await refresh();
+      return;
+    }
+  }
   await onAreaFilterChange();
 }
 

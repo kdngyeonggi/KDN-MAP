@@ -1,5 +1,6 @@
 const isReinforcementFormat=part=>part==="reinforcement"||part==="low_construction";
 const PARTS={reinforcement:"보강공사",low_construction:"저압시공",low_voltage:"저압",high_voltage:"고압",relay_table:"보강공사_중계표"};
+const usesWorkerRegions=part=>part==="reinforcement";
 const REGIONS=["1권역","2권역","3권역","4권역","5권역"];
 const menus=[
  ["map","지도","지도에서 계기를 확인하고 현장 작업을 관리해요.","FIELD MAP","mapc",'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15"/>'],
@@ -257,18 +258,18 @@ export function mount(host,options){
   const q=el.querySelector("#searchWorker"),name=el.querySelector("#workerName"),list=el.querySelector(".worklist"),msg=el.querySelector(".notice");
   function selected(){return rows.find(r=>r.name===name.value.trim());}
   function showList(){const rr=rows.filter(r=>r.parts.includes(part)),visible=rr.filter(r=>r.name.includes(q.value.trim()));el.querySelector("#total").textContent=rr.length;list.replaceChildren();
-   for(const r of visible){const li=document.createElement("li"),b=document.createElement("button");b.setAttribute("aria-pressed",String(pick===r.name));b.innerHTML='<span><b>'+esc(r.name)+'</b> <small>'+esc(r.regions.join(" · "))+'</small></span><span class="tag '+(r.blocked?"warn":"")+'">'+(r.pending?"계정 연결 대기":r.blocked?"사용 제한":"사용 중")+'</span>';b.onclick=()=>{name.value=r.name;select();};li.append(b);list.append(li);}
+   for(const r of visible){const li=document.createElement("li"),b=document.createElement("button");b.setAttribute("aria-pressed",String(pick===r.name));b.innerHTML='<span><b>'+esc(r.name)+'</b> <small>'+esc(part!=="low_construction"?r.regions.join(" · "):"")+'</small></span><span class="tag '+(r.blocked?"warn":"")+'">'+(r.pending?"계정 연결 대기":r.blocked?"사용 제한":"사용 중")+'</span>';b.onclick=()=>{name.value=r.name;select();};li.append(b);list.append(li);}
    if(!visible.length)list.textContent="표시할 작업자가 없습니다.";
   }
   function details(){const r=selected();el.querySelector("#current").textContent=r?PARTS[r.parts[0]]+" · "+(r.pending?"계정 연결 대기":r.blocked?"사용 제한":"사용 중"):"등록된 로그인 계정에 권한을 부여합니다.";
-   const g=el.querySelector("#regions");g.innerHTML=isReinforcementFormat(part)?'<label class="field">권역 선택 · 여러 개 선택 가능</label><div class="chips">'+REGIONS.map(n=>'<button type="button" aria-pressed="'+regions.has(n)+'" data-region="'+n+'">'+n+'</button>').join("")+'</div>':"";
+   const g=el.querySelector("#regions");g.innerHTML=usesWorkerRegions(part)?'<label class="field">권역 선택 · 여러 개 선택 가능</label><div class="chips">'+REGIONS.map(n=>'<button type="button" aria-pressed="'+regions.has(n)+'" data-region="'+n+'">'+n+'</button>').join("")+'</div>':"";
    g.querySelectorAll("button").forEach(b=>{b.disabled=busy||!!rule;b.onclick=()=>{const n=b.dataset.region;regions.has(n)?regions.delete(n):regions.add(n);details();};});
-   const disabled=busy||!!rule||!name.value.trim();el.querySelector('[data-act=grant]').disabled=disabled||(isReinforcementFormat(part)&&!regions.size);
+   const disabled=busy||!!rule||!name.value.trim();el.querySelector('[data-act=grant]').disabled=disabled||(usesWorkerRegions(part)&&!regions.size);
    el.querySelector('[data-act=restrict]').disabled=disabled||!r||!r.parts.includes(part)||r.blocked;el.querySelector('[data-act=restore]').disabled=disabled||!r||!r.parts.includes(part)||!r.blocked;
   }
-  function select(){pick=name.value.trim();const r=selected();regions=new Set(r?.parts.includes(part)?r.regions:[]);showList();details();}
+  function select(){pick=name.value.trim();const r=selected();regions=new Set(part!=="low_construction"&&r?.parts.includes(part)?r.regions:[]);showList();details();}
   async function load(){const data=connected?(await api("/api/workers")).workers:options.baseline;if(seq!==gen)return;rows=data;select();}
-  async function save(act){if(busy||rule)return;const n=name.value.trim(),r=selected();const label=act==="grant"?(PARTS[part]+" "+[...regions].join(" ")+" 권한 부여"):act==="restrict"?"사용 제한":"사용 제한 해제";if(!window.confirm(n+" · "+label+(act==="grant"&&r&&!r.parts.includes(part)?" (이전 파트에서 이동)":"")+" 하시겠습니까?"))return;
+  async function save(act){if(busy||rule)return;const n=name.value.trim(),r=selected();const label=act==="grant"?(PARTS[part]+(regions.size?" "+[...regions].join(" "):"")+" 권한 부여"):act==="restrict"?"사용 제한":"사용 제한 해제";if(!window.confirm(n+" · "+label+(act==="grant"&&r&&!r.parts.includes(part)?" (이전 파트에서 이동)":"")+" 하시겠습니까?"))return;
    try{busy=true;details();const ver=r?.version??(await api("/api/person?name="+encodeURIComponent(n))).version;const res=await api("/api/workers",{method:"POST",body:{part,name:n,regions:[...regions],action:act,version:ver}});await load();notice(msg,n+(res.pending?" · 명단에 추가했습니다. 로그인 계정 등록 후 다시 저장하면 연결됩니다.":" · 저장되었습니다."));}catch(e){notice(msg,e.message,true);try{await load();}catch{}}finally{busy=false;details();}}
   const addBtn=action(el,"addWorker",()=>{name.value="";select();name.focus();notice(msg,"추가할 이름을 입력한 뒤 권한 부여 · 저장을 누르세요.");});addBtn.disabled=!!rule;
   bindParts(el,p=>workers(p));name.oninput=select;q.oninput=showList;["grant","restrict","restore"].forEach(k=>action(el,k,()=>save(k)));details();notice(msg,rule);load().catch(e=>notice(msg,e.message,true));
