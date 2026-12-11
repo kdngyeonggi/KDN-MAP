@@ -1,6 +1,6 @@
 import { stableRowKey, safeDocId, markerMemoKey, displayWorker, formatWorkTime } from "./work-keys.js?v=51";
 export const PART_INFO = Object.freeze({
-  reinforcement:["보강공사",""], low_voltage:["저압","low_"],
+  reinforcement:["보강공사",""], low_construction:["저압시공","lowc_"], low_voltage:["저압","low_"],
   high_voltage:["고압","high_"], relay_table:["보강공사_중계표","relay_"]
 });
 const RESULTS = ["모뎀설치","작업불가","재방문"];
@@ -12,7 +12,7 @@ export const normalizeNumber = v => text(v).normalize("NFKC").toUpperCase().repl
 function currentStatus(part,v) {
   const value=text(v).trim(), compact=value.replace(/\s+/g,"").toUpperCase();
   if(part==="low_voltage" && compact==="PPA")return "사전협의";
-  const known=part==="reinforcement"?[]:part==="high_voltage"?["점검","험로","긴급","초긴급",...RESULTS]:
+  const known=(part==="reinforcement"||part==="low_construction")?[]:part==="high_voltage"?["점검","험로","긴급","초긴급",...RESULTS]:
     ["MKAMI",part==="low_voltage"?"사전협의":"PPA","기타","긴급","점검","험로",...RESULTS];
   return known.includes(compact)?compact:value;
 }
@@ -74,9 +74,9 @@ export function markerCounts(part,cat,docs){
 function chunks(a,size=30) {return Array.from({length:Math.ceil(a.length/size)},(_,i)=>a.slice(i*size,(i+1)*size));}
 function fileFor(part,name) {
   const prefix=PART_INFO[part][1];
-  if(!/^(?:(?:low|high|relay)_)?tile_[A-Za-z0-9_.-]+\.json$/.test(name) || name.includes(".."))
+  if(!/^(?:(?:low|high|relay|lowc)_)?tile_[A-Za-z0-9_.-]+\.json$/.test(name) || name.includes(".."))
     throw Error("파트의 지도 자료 파일명을 확인하세요.");
-  const used=/^(low_|high_|relay_)/.exec(name)?.[1];
+  const used=/^(low_|high_|relay_|lowc_)/.exec(name)?.[1];
   if(used && used!==prefix)throw Error("다른 파트의 지도 자료가 포함되어 있습니다.");
   return used?name:prefix+name;
 }

@@ -1,4 +1,4 @@
-const LABELS={reinforcement:"보강공사",low_voltage:"저압",high_voltage:"고압",relay_table:"보강공사_중계표"};
+const LABELS={reinforcement:"보강공사",low_construction:"저압시공",low_voltage:"저압",high_voltage:"고압",relay_table:"보강공사_중계표"};
 export function noticeSession(uid,authTime,host=window){
  const key="kdn_notice_session_v1:"+encodeURIComponent(uid);
  function checked(){

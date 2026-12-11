@@ -1,4 +1,5 @@
-const PARTS={reinforcement:"보강공사",low_voltage:"저압",high_voltage:"고압",relay_table:"보강공사_중계표"};
+const isReinforcementFormat=part=>part==="reinforcement"||part==="low_construction";
+const PARTS={reinforcement:"보강공사",low_construction:"저압시공",low_voltage:"저압",high_voltage:"고압",relay_table:"보강공사_중계표"};
 const REGIONS=["1권역","2권역","3권역","4권역","5권역"];
 const menus=[
  ["map","지도","지도에서 계기를 확인하고 현장 작업을 관리해요.","FIELD MAP","mapc",'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15"/>'],
@@ -18,20 +19,20 @@ const drop=(id,many)=>'<label class="drop"><strong>엑셀 파일 선택</strong>
 function bindFiles(root,cb){const el=root.querySelector("input[type=file]"),label=el.parentElement;function pick(files){files=Array.from(files);if(!el.multiple&&files.length>1){cb([], "엑셀 한 개만 선택하세요.");return;}root.querySelector("[data-filetext]").textContent=files.map(f=>f.name).join(" · ")||"선택한 파일 없음";cb(files);}
  el.onchange=()=>pick(el.files);label.ondragover=e=>{e.preventDefault();label.classList.add("hot");};label.ondragleave=()=>label.classList.remove("hot");label.ondrop=e=>{e.preventDefault();label.classList.remove("hot");pick(e.dataTransfer.files);};}
 function notice(node,msg,bad=false){if(!node)return;node.className="notice"+(bad?" err":"");node.textContent=msg||"";}
-const INDEX_NAMES={reinforcement:"tiles_index.json",low_voltage:"low_tiles_index.json",high_voltage:"high_tiles_index.json",relay_table:"relay_tiles_index.json"};
+const INDEX_NAMES={reinforcement:"tiles_index.json",low_construction:"lowc_tiles_index.json",low_voltage:"low_tiles_index.json",high_voltage:"high_tiles_index.json",relay_table:"relay_tiles_index.json"};
 const REINFORCEMENT_POLE_LAYOUT="sheet-detail-v66";
 const POLE_FIELDS=["B","C","D","G","H","I","J","M","N","O"];
 export function reinforcementPolePreview(part,report,files){
- if(part!=="reinforcement")return "";
- const p=report?.pole_preview,index=files.find(f=>f.name===INDEX_NAMES.reinforcement);
+ if(!isReinforcementFormat(part))return "";
+ const p=report?.pole_preview,index=files.find(f=>f.name===INDEX_NAMES[part]);
  if(p?.layout!==REINFORCEMENT_POLE_LAYOUT||!index||
     JSON.parse(new TextDecoder().decode(index.bytes)).reinforcementPoleLayout!==REINFORCEMENT_POLE_LAYOUT)
-  throw Error("보강공사 변환 파일이 이전 버전입니다. 웹 파일 배포 완료 후 새로고침하고 엑셀을 다시 검사하세요.");
+  throw Error(PARTS[part]+" 변환 파일이 이전 버전입니다. 웹 파일 배포 완료 후 새로고침하고 엑셀을 다시 검사하세요.");
  const headers=POLE_FIELDS.map(col=>{
   const c=p.columns.find(x=>x.field===col);
   return [col+"열",(c?.heading||"제목 없음")+" · "+num(c?.filled)+" / "+num(p.total)+"행 입력"];
  });
- return '<h4>보강공사 엑셀에서 읽은 값</h4>'+kv(headers)+
+ return '<h4>'+esc(PARTS[part])+' 엑셀에서 읽은 값</h4>'+kv(headers)+
   '<p class="mini">현재상태가 있는 반영 행의 앞 '+num(p.samples.length)+'건입니다.</p>'+
   p.samples.map((r,i)=>'<details '+(!i?"open":"")+'><summary>예시 '+(i+1)+'</summary>'+kv(POLE_FIELDS.map(col=>[col+"열 "+(p.columns.find(x=>x.field===col)?.heading||""),r[col]||"(빈칸)"]))+'</details>').join("");
 }
@@ -43,12 +44,12 @@ export async function prepareMapPublish(part,files){
  for(const f of files)if(f!==index)inventory.push([f.name,await digest(f.bytes)]);
  inventory.sort(([a],[b])=>a<b?-1:a>b?1:0);
  const encoder=new TextEncoder(),data=JSON.parse(new TextDecoder().decode(index.bytes));
- const checks=part==="reinforcement"&&data.reinforcementPoleLayout===REINFORCEMENT_POLE_LAYOUT
+ const checks=isReinforcementFormat(part)&&data.reinforcementPoleLayout===REINFORCEMENT_POLE_LAYOUT
   ? data.tiles.map(t=>({name:t.file,expected:t.sha256})) : [];
  if(checks.length){
   const byName=new Map(inventory);
   if(checks.some(x=>!x.expected||byName.get(x.name)!==x.expected))
-   throw Error("보강공사 목록과 실제 데이터 파일이 일치하지 않습니다. 엑셀을 다시 검사하세요.");
+   throw Error(PARTS[part]+" 목록과 실제 데이터 파일이 일치하지 않습니다. 엑셀을 다시 검사하세요.");
  }
  // Fingerprint all map data so an unchanged row count cannot confirm a stale deployment.
  data.kdnPublishDigest=await digest(encoder.encode(JSON.stringify(inventory)));
@@ -83,7 +84,7 @@ export function mount(host,options){
  function change(route){location.hash=route==="home"?"menu":route;}
  function gate(cap){return !connected?"Firebase 관리 기능 연결을 확인하세요.":!has(cap)?"이 기능의 변경 권한이 없습니다.":"";}
  function home(){
- const page=shell('<section class="hero"><img class="art" src="portal-art.svg" alt=""><div class="hero-copy"><div class="eyebrow">KDN MAP &nbsp;/&nbsp; OPERATIONS</div><h1>관리자 메뉴</h1><p>지도와 현장 업무에 필요한 도구를 선택하세요.</p><span class="pill">'+esc(me.parts.length===4?"전체 4개 파트":me.parts.map(p=>PARTS[p]).join(" · "))+'</span></div></section><div class="sec-head"><h2>업무 선택</h2><small>관리자 업무 도구 &nbsp; 01 — 0'+shown.length+'</small></div><nav class="cards" aria-label="관리자 메뉴">'+shown.map((m,i)=>'<button type="button" class="choice" data-act="'+m[0]+'">'+icon(m)+'<span><span class="node">0'+(i+1)+' / '+m[3]+'</span><strong>'+m[1]+'</strong><p>'+m[2]+'</p></span><span class="arr" aria-hidden="true">↗</span></button>').join("")+'</nav>');
+ const page=shell('<section class="hero"><img class="art" src="portal-art.svg" alt=""><div class="hero-copy"><div class="eyebrow">KDN MAP &nbsp;/&nbsp; OPERATIONS</div><h1>관리자 메뉴</h1><p>지도와 현장 업무에 필요한 도구를 선택하세요.</p><span class="pill">'+esc(me.parts.length===Object.keys(PARTS).length?"전체 "+me.parts.length+"개 파트":me.parts.map(p=>PARTS[p]).join(" · "))+'</span></div></section><div class="sec-head"><h2>업무 선택</h2><small>관리자 업무 도구 &nbsp; 01 — 0'+shown.length+'</small></div><nav class="cards" aria-label="관리자 메뉴">'+shown.map((m,i)=>'<button type="button" class="choice" data-act="'+m[0]+'">'+icon(m)+'<span><span class="node">0'+(i+1)+' / '+m[3]+'</span><strong>'+m[1]+'</strong><p>'+m[2]+'</p></span><span class="arr" aria-hidden="true">↗</span></button>').join("")+'</nav>');
  for(const m of shown)action(page,m[0],m[0]==="map"?options.openMap:()=>change(m[0]));
  }
  function head(title,desc){const root=shell('<div class="screenhead">'+btn("‹  관리자 메뉴","back","crumb")+'<h1>'+title+'</h1><p>'+desc+'</p></div><div id="content"></div>');
@@ -202,7 +203,7 @@ export function mount(host,options){
   }
   function setfile(f,err){if(busy)return;resetWatch();file=f[0]||null;clearingProgress=false;progress(file?1:0,file?"done":"active");converted=null;ticket="";stats.textContent="파일을 검사하면 반영 건수를 확인할 수 있습니다.";report(err||rule);controls();}
   bindFiles(el,setfile);bindParts(el,p=>{done();upload(p);});
-  function convert(){return new Promise((resolve,reject)=>{worker=new Worker(new URL("./excel-worker.js?v=reinforcement-sheet-detail-v66",location.href));worker.onmessage=({data})=>{if(closed)return;if(data.type==="status")report(data.text);else if(data.type==="done")resolve(data);else if(data.type==="error")reject(Error(data.text));};worker.onerror=()=>reject(Error("엑셀 변환기를 시작하지 못했습니다."));worker.postMessage({file,part});});}
+  function convert(){return new Promise((resolve,reject)=>{worker=new Worker(new URL("./excel-worker.js?v=low-construction-v75",location.href));worker.onmessage=({data})=>{if(closed)return;if(data.type==="status")report(data.text);else if(data.type==="done")resolve(data);else if(data.type==="error")reject(Error(data.text));};worker.onerror=()=>reject(Error("엑셀 변환기를 시작하지 못했습니다."));worker.postMessage({file,part});});}
   async function inspect(){
    if(busy||rule)return;resetWatch();busy=true;converted=null;clearingProgress=false;progress(2);controls();
    try{if(!file||!file.name.toLowerCase().endsWith(".xlsx"))throw Error(".xlsx 파일을 선택하세요.");if(options.preview)throw Error("화면 미리보기에서는 실제 엑셀을 처리하지 않습니다.");
@@ -260,9 +261,9 @@ export function mount(host,options){
    if(!visible.length)list.textContent="표시할 작업자가 없습니다.";
   }
   function details(){const r=selected();el.querySelector("#current").textContent=r?PARTS[r.parts[0]]+" · "+(r.pending?"계정 연결 대기":r.blocked?"사용 제한":"사용 중"):"등록된 로그인 계정에 권한을 부여합니다.";
-   const g=el.querySelector("#regions");g.innerHTML=part==="reinforcement"?'<label class="field">권역 선택 · 여러 개 선택 가능</label><div class="chips">'+REGIONS.map(n=>'<button type="button" aria-pressed="'+regions.has(n)+'" data-region="'+n+'">'+n+'</button>').join("")+'</div>':"";
+   const g=el.querySelector("#regions");g.innerHTML=isReinforcementFormat(part)?'<label class="field">권역 선택 · 여러 개 선택 가능</label><div class="chips">'+REGIONS.map(n=>'<button type="button" aria-pressed="'+regions.has(n)+'" data-region="'+n+'">'+n+'</button>').join("")+'</div>':"";
    g.querySelectorAll("button").forEach(b=>{b.disabled=busy||!!rule;b.onclick=()=>{const n=b.dataset.region;regions.has(n)?regions.delete(n):regions.add(n);details();};});
-   const disabled=busy||!!rule||!name.value.trim();el.querySelector('[data-act=grant]').disabled=disabled||(part==="reinforcement"&&!regions.size);
+   const disabled=busy||!!rule||!name.value.trim();el.querySelector('[data-act=grant]').disabled=disabled||(isReinforcementFormat(part)&&!regions.size);
    el.querySelector('[data-act=restrict]').disabled=disabled||!r||!r.parts.includes(part)||r.blocked;el.querySelector('[data-act=restore]').disabled=disabled||!r||!r.parts.includes(part)||!r.blocked;
   }
   function select(){pick=name.value.trim();const r=selected();regions=new Set(r?.parts.includes(part)?r.regions:[]);showList();details();}

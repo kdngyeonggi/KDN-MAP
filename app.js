@@ -191,8 +191,8 @@ function withDataVersion(file) {
 
 async function fetchJsonFresh(file) {
   let url = withDataVersion(file);
-  if (activeWorkType === "reinforcement") {
-    if (file === "tiles_index.json" || file === "branches.json") url += "&list=" + Date.now();
+  if (usesReinforcementRules()) {
+    if (file === resolveDataFile("tiles_index.json") || file === resolveDataFile("branches.json")) url += "&list=" + Date.now();
     else if (reinforcementTileVersion) url += "&publish=" + reinforcementTileVersion;
   }
   const response = await fetch(url, { cache: "no-store" });
@@ -202,13 +202,13 @@ async function fetchJsonFresh(file) {
 
 function installTileIndex(data) {
   tileMeta = data.tiles || [];
-  reinforcementTileVersion = activeWorkType === "reinforcement" && /^[a-f0-9]{64}$/.test(data.kdnPublishDigest || "")
+  reinforcementTileVersion = usesReinforcementRules() && /^[a-f0-9]{64}$/.test(data.kdnPublishDigest || "")
     ? data.kdnPublishDigest : "";
-  reinforcementTileHashes = activeWorkType === "reinforcement" &&
+  reinforcementTileHashes = usesReinforcementRules() &&
     ["C-D-N-O-v65", "sheet-detail-v66"].includes(data.reinforcementPoleLayout)
     ? new Map(tileMeta.map(tile => [tile.file, tile.sha256 || "invalid"])) : new Map();
   const headings = data.sheetDetailHeadings;
-  reinforcementSheetHeadings = activeWorkType === "reinforcement" && data.reinforcementPoleLayout === "sheet-detail-v66" &&
+  reinforcementSheetHeadings = usesReinforcementRules() && data.reinforcementPoleLayout === "sheet-detail-v66" &&
     Array.isArray(headings) && headings.length === 10 && headings.every(h => typeof h === "string") ? headings : null;
   reinforcementTileFailures.clear();
   document.getElementById("kdn-map-data-warning")?.remove();
@@ -240,7 +240,7 @@ function showReinforcementTileWarning() {
   warning.id = id;
   warning.setAttribute("role", "alert");
   warning.style.cssText = "position:fixed;bottom:52px;left:12px;z-index:10020;max-width:calc(100% - 24px);padding:10px;background:#fff4d5;border:1px solid #957128;border-radius:8px;color:#3b2d12;font:14px sans-serif";
-  warning.append("보강공사 최신 데이터 일부를 확인하지 못했습니다. ");
+  warning.append(getWorkTypeLabel() + " 최신 데이터 일부를 확인하지 못했습니다. ");
   const retry = document.createElement("button");
   retry.type = "button";
   retry.textContent = "지도 다시 열기";
@@ -260,6 +260,7 @@ const REGION_BRANCHES = {
 
 const WORK_TYPES = {
   reinforcement: { label: "보강공사", prefix: "" },
+  low_construction: { label: "저압시공", prefix: "lowc_" },
   low_voltage: { label: "저압", prefix: "low_" },
   high_voltage: { label: "고압", prefix: "high_" },
   relay_table: { label: "중계표", prefix: "relay_" }
@@ -278,6 +279,10 @@ const FULL_SCOPE_ADMINS = [
 let activeWorkType = window.KDN_CONTEXT?.me?.parts?.[0] || "reinforcement";
 
 // 저압과 중계표의 마커, 필터, 상태 선택을 같은 기준으로 표시합니다.
+function usesReinforcementRules(type = activeWorkType) {
+  return type === "reinforcement" || type === "low_construction";
+}
+
 function usesLowVoltageStatuses(type = activeWorkType) {
   return type === "low_voltage" || type === "relay_table";
 }
@@ -705,14 +710,14 @@ function isAdminUser() {
 }
 
 function getAllowedRegionNames() {
-  if (activeWorkType !== "reinforcement") return [];
+  if (!usesReinforcementRules()) return [];
   if (isAdminUser()) return Object.keys(REGION_BRANCHES);
   return Array.isArray(currentPermission.regions) ? currentPermission.regions : [];
 }
 
 function getAllowedBranchSet() {
   // 저압/고압은 권역 제한 없이 해당 작업 지도 전체를 사용합니다.
-  if (activeWorkType !== "reinforcement") return null;
+  if (!usesReinforcementRules()) return null;
   if (isAdminUser()) return null;
   const branches = new Set();
   getAllowedRegionNames().forEach(region => {
@@ -744,14 +749,14 @@ function canAccessGroup(group) {
   const groupType = group.workType || "reinforcement";
   if (groupType !== activeWorkType) return false;
   if (activeWorkType === "low_voltage") return (group.rows || []).some(canAccessRow);
-  if (activeWorkType !== "reinforcement") return true;
+  if (!usesReinforcementRules()) return true;
   if (isAdminUser()) return true;
   const allowedBranches = getAllowedBranchSet();
   return !!(allowedBranches && getGroupBranches(group).some(branch => allowedBranches.has(branch)));
 }
 
 function applyPermissionDefaults() {
-  if (activeWorkType !== "reinforcement") return;
+  if (!usesReinforcementRules()) return;
   if (isAdminUser()) return;
 
   const allowedRegions = getAllowedRegionNames();
@@ -1450,7 +1455,7 @@ function renderLoginStatus() {
         ? " · 개발자"
         : getCurrentUserId() === "유병걸"
           ? " · 총괄"
-          : (" · " + escapeHtml(getWorkTypeLabel()) + (isAdminUser() ? " · 관리자" : (activeWorkType === "reinforcement" ? " · " + escapeHtml(getAllowedRegionNames().join(", ") || "권한없음") : "")))}
+          : (" · " + escapeHtml(getWorkTypeLabel()) + (isAdminUser() ? " · 관리자" : (usesReinforcementRules() ? " · " + escapeHtml(getAllowedRegionNames().join(", ") || "권한없음") : "")))}
     </span>
     <button id="kdnLogoutBtn" type="button" style="border:none;background:#111827;color:#fff;border-radius:999px;padding:4px 7px;font-size:11px;cursor:pointer;">로그아웃</button>
   `;
@@ -1524,7 +1529,8 @@ function closeAdminDashboard() {
 
 function getWorkersByRegion() {
   const roster=window.KDN_CONTEXT?.roster;
-  if (roster) return Object.fromEntries(Object.keys(REGION_BRANCHES).map(r=>[r,roster.filter(w=>!w.blocked && w.parts.includes("reinforcement") && w.regions.includes(r)).map(w=>w.name)]));
+  if (roster) return Object.fromEntries(Object.keys(REGION_BRANCHES).map(r=>[r,roster.filter(w=>!w.blocked && w.parts.includes(activeWorkType) && w.regions.includes(r)).map(w=>w.name)]));
+  if (activeWorkType === "low_construction") return {};
   const result = {};
   Object.keys(REGION_BRANCHES).forEach(region => result[region] = []);
 
@@ -1615,7 +1621,7 @@ function renderAdminDashboardContent() {
 
 
 function renderWorkerLocationTab() {
-  if (activeWorkType !== "reinforcement") {
+  if (!usesReinforcementRules()) {
     const workers = getWorkersForActiveWorkType();
     const workerRows = workers.map(name => {
       const update = getWorkerLastUpdate(name);
@@ -1873,7 +1879,7 @@ function getGroupColor(group) {
 }
 
 function groupHasThreePhase(group) {
-  if (activeWorkType === "reinforcement") {
+  if (usesReinforcementRules()) {
     const rows = group?.rows || [];
     if (!rows.length) return false;
     // 주소 묶음과 무관하게 좌표 마커 전체를 판정합니다.
@@ -1889,14 +1895,14 @@ function groupHasThreePhase(group) {
 function getMarkerSize(selected, label, shape) {
   if (shape === "legacy") return selected ? 28 : 16;
   // 보강공사는 계기 수와 모양에 관계없이 같은 크기입니다.
-  if (activeWorkType === "reinforcement") return selected ? 26 : 22;
+  if (usesReinforcementRules()) return selected ? 26 : 22;
   return selected ? 28 : 16;
 }
 
 function getMarkerFill(color) {
   const fillMap = {
     red: "#ef4444",
-    orange: activeWorkType === "reinforcement" ? "#8b5cf6" : "#f97316",
+    orange: usesReinforcementRules() ? "#8b5cf6" : "#f97316",
     yellow: activeWorkType === "low_voltage" ? "#eab308" : "#facc15",
     green: "#22c55e",
     brown: "#92400e",
@@ -1992,7 +1998,7 @@ function hasCompletedNonMkamiRow(group) {
 
 function getGroupMarkerImage(group, color, selected = group.n === selectedMarkerGroupNo) {
   const threePhase = groupHasThreePhase(group);
-  if (activeWorkType === "reinforcement") {
+  if (usesReinforcementRules()) {
     return getMarkerImage(color, selected, String(getInfoRowEntries(group).length), threePhase ? "triangle" : "circle");
   }
   const label = threePhase ? "3" : "";
@@ -2022,7 +2028,7 @@ function getSelectedValues(name) {
 }
 
 function getSelectedRegionBranches() {
-  if (activeWorkType !== "reinforcement") return null;
+  if (!usesReinforcementRules()) return null;
   const selectedRegions = getSelectedValues("regionFilterCheck");
   const allowedRegionNames = getAllowedRegionNames();
   const allRegion = !selectedRegions.length || selectedRegions.includes("all");
@@ -2041,7 +2047,7 @@ function getSelectedRegionBranches() {
 }
 
 function hasActiveRegionFilter() {
-  if (activeWorkType !== "reinforcement") return false;
+  if (!usesReinforcementRules()) return false;
   if (!isAdminUser()) return true;
   const selectedRegions = getSelectedValues("regionFilterCheck");
   return selectedRegions.length && !selectedRegions.includes("all");
@@ -2214,7 +2220,7 @@ function buildStatusFilter() {
   buildMultiSelect(statusDropdown, "statusFilterCheck", items, "구분", refresh);
 }
 function buildRegionFilter() {
-  if (activeWorkType !== "reinforcement") {
+  if (!usesReinforcementRules()) {
     regionDropdown.innerHTML = "";
     return;
   }
@@ -2239,7 +2245,7 @@ function buildBranchFilter() {
     ? branchMeta.filter(b => allowedBranches.has(b.name))
     : branchMeta;
 
-  const canUseAllBranch = isAdminUser() || activeWorkType !== "reinforcement";
+  const canUseAllBranch = isAdminUser() || !usesReinforcementRules();
   const items = (canUseAllBranch
     ? [{ value: "all", label: "지사 전체", checked: !current.length || current.includes("all") }]
     : [])
@@ -2322,7 +2328,7 @@ function updateMarkerCount(items = [], meterBaseGroups = []) {
     });
   });
 
-  markerCountEl.textContent = (activeWorkType !== "reinforcement" || filteredBranch || filteredStatus)
+  markerCountEl.textContent = (!usesReinforcementRules() || filteredBranch || filteredStatus)
     ? `대상 ${items.length.toLocaleString()}개 / 계기수 ${meterCount.toLocaleString()}개`
     : "";
 }
@@ -2334,7 +2340,7 @@ function updateStatusSummary(items) {
   const selectedStatuses = getSelectedValues("statusFilterCheck");
   const filteredBranch = hasActiveBranchFilter() || hasActiveRegionFilter();
   const filteredStatus = selectedStatuses.length && !selectedStatuses.includes("all");
-  if (activeWorkType === "reinforcement" && !(filteredBranch || filteredStatus)) {
+  if (usesReinforcementRules() && !(filteredBranch || filteredStatus)) {
     statusSummaryEl.textContent = "";
     return;
   }
@@ -2347,7 +2353,7 @@ function updateStatusSummary(items) {
   if (counts.blue) parts.push(`🔵 ${counts.blue}`);
   if (counts.black) parts.push(`⚫ ${counts.black}`);
   if (counts.red) parts.push(`🔴 ${counts.red}`);
-  if (counts.orange) parts.push(activeWorkType === "reinforcement" ? `🟣 ${counts.orange}` : `🟠 ${counts.orange}`);
+  if (counts.orange) parts.push(usesReinforcementRules() ? `🟣 ${counts.orange}` : `🟠 ${counts.orange}`);
   if (counts.yellow) parts.push(activeWorkType === "low_voltage" ? `${renderStatusDot("yellow")}${counts.yellow}` : `🟡 ${counts.yellow}`);
   if (counts.purple) parts.push(`🟣 ${counts.purple}`);
   if (counts.green) parts.push(`🟢 ${counts.green}`);
@@ -2442,7 +2448,7 @@ function ensureBottomDock_DISABLED() {
 
 function updateWorkTypeUIVisibility() {
   if (!regionDropdown) return;
-  regionDropdown.style.display = activeWorkType === "reinforcement" ? "" : "none";
+  regionDropdown.style.display = usesReinforcementRules() ? "" : "none";
   if (isAdminUser()) renderAdminWorkerLocationButtons();
 }
 
@@ -2454,6 +2460,7 @@ function renderWorkTypeSwitcher() {
 
   const row = document.createElement("div");
   row.id = "kdnWorkTypeSwitcher";
+  if (allowedTypes.length > 4) row.style.flexWrap = "wrap";
   row.className = "kdn-row";
   row.style.gap = "5px";
 
@@ -2461,7 +2468,7 @@ function renderWorkTypeSwitcher() {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = info.label;
-    btn.style.flex = "1";
+    btn.style.flex = allowedTypes.length > 4 ? "1 0 54px" : "1";
     btn.style.height = "34px";
     btn.style.border = "none";
     btn.style.borderRadius = "9px";
@@ -2511,7 +2518,7 @@ async function reloadActiveWorkTypeData() {
     renderAdminWorkerLocationButtons();
 
     // 저압/고압은 대상 수가 적으므로 초기 화면에서도 전체 타일을 미리 읽습니다.
-    if (activeWorkType !== "reinforcement") await loadAllTiles();
+    if (!usesReinforcementRules()) await loadAllTiles();
     await refresh();
   } catch (e) {
     console.error(e);
@@ -2558,7 +2565,7 @@ async function switchWorkType(type) {
     renderLoginStatus();
     renderAdminDashboardButton();
     if (isAdminUser()) renderAdminWorkerLocationButtons();
-    if (activeWorkType !== "reinforcement") await loadAllTiles();
+    if (!usesReinforcementRules()) await loadAllTiles();
     await refresh();
   } catch (e) {
     alert(`${getWorkTypeLabel()} JSON 데이터를 불러오지 못했습니다. ${resolveDataFile("tiles_index.json")} 파일을 확인하세요.`);
@@ -3188,7 +3195,7 @@ window.closeRequestPopup = function() {
 };
 
 function renderExtraWorkDetails(bucket) {
-  if (activeWorkType === "reinforcement") return "";
+  if (usesReinforcementRules()) return "";
   return bucket.rows.map((r, localIdx) => {
     const requestValue = String(r.request || "").trim();
     const encodedRequest = encodeURIComponent(requestValue).replaceAll("'", "%27");
@@ -3608,7 +3615,7 @@ function renderInfo(group) {
     const address = escapeHtml(getBaseAddressLabel(first.f, first.r) || "주소 없음");
     const commonValue = (field, isAddress = false) => getCommonInfoValue(bucket.rows, field, isAddress);
     const legacyGroupNo = group.grouping !== "coordinate-v1" ? group.n : "";
-    const poleInfo = activeWorkType === "reinforcement" ? getReinforcementPoleInfo(bucket.rows, legacyGroupNo) : null;
+    const poleInfo = usesReinforcementRules() ? getReinforcementPoleInfo(bucket.rows, legacyGroupNo) : null;
     const inflowNoLabel = poleInfo ? "인입주전산화번호" : "인입주번호";
     const transformerNoLabel = poleInfo ? "변대전산화번호" : "변대전산화";
     const statusList = bucket.indices.map(idx => String(getRowStatus(group.n, idx, rows[idx]) || "").trim()).filter(Boolean);
@@ -3667,7 +3674,7 @@ function renderInfo(group) {
 
         <div id="detail-${bucketIndex}" class="detail-box"
           style="display:${open};margin-top:8px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;font-size:12px;line-height:1.6;word-break:break-word;">
-          ${activeWorkType === "reinforcement" && reinforcementSheetHeadings ?
+          ${usesReinforcementRules() && reinforcementSheetHeadings ?
             renderReinforcementSheetDetails(reinforcementSheetHeadings, bucket.rows, meterValues) : `
           <div class="common-meter-info">
             ${infoRowWithCopy("인입주명", commonValue("inflowName") || group.b || "-", "인입주명")}
@@ -3864,7 +3871,7 @@ async function showAdminWorkerLocationLabels(region) {
 }
 
 async function toggleActiveWorkTypeWorkerLocations() {
-  if (!isAdminUser() || activeWorkType === "reinforcement") return;
+  if (!isAdminUser() || usesReinforcementRules()) return;
 
   // 같은 버튼을 다시 누르면 작업자 위치 말풍선을 해제합니다.
   if (adminWorkerLocationRegion === activeWorkType && adminWorkerLocationOverlays.length) {
@@ -3945,7 +3952,7 @@ function renderAdminWorkerLocationButtons() {
   box.style.alignItems = "flex-end";
 
   // 저압/고압은 권역이 없으므로 지도 위에 작업자 위치 확인 버튼 1개만 표시합니다.
-  if (activeWorkType !== "reinforcement") {
+  if (!usesReinforcementRules()) {
     const btn = document.createElement("button");
     btn.type = "button";
     btn.textContent = "작업자 위치";
@@ -4100,7 +4107,7 @@ async function loadTiles(files) {
     if (requestLoaded.has(file)) continue;
 
     if (!requestLoading.has(file)) {
-      const expected = requestType === "reinforcement" && reinforcementTileHashes.get(file);
+      const expected = usesReinforcementRules(requestType) && reinforcementTileHashes.get(file);
       const tile = expected ? fetchCheckedReinforcementTile(file, expected) : fetchJsonFresh(resolveDataFile(file));
       const loadPromise = tile
         .then(d => {
@@ -4173,7 +4180,7 @@ function filterGroups() {
   const allStatus = !selectedStatuses.length || selectedStatuses.includes("all");
 
   if (!filteredArea) {
-    if (activeWorkType === "reinforcement" && !query && map.getLevel() > MIN_LEVEL_ALL) return [];
+    if (usesReinforcementRules() && !query && map.getLevel() > MIN_LEVEL_ALL) return [];
     if (!query) {
       source = source.filter(g => inBounds(g, bounds));
     }
@@ -4320,7 +4327,7 @@ async function refresh() {
   const filteredArea = hasActiveBranchFilter() || hasActiveRegionFilter();
   const filteredStatus = selectedStatuses.length && !selectedStatuses.includes("all");
 
-  if (activeWorkType !== "reinforcement" || query || filteredStatus || filteredArea) {
+  if (!usesReinforcementRules() || query || filteredStatus || filteredArea) {
     await loadAllTiles();
   } else {
     await loadVisibleTiles();

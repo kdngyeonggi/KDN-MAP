@@ -20,8 +20,11 @@ REINFORCEMENT_PRIORITY = {
 
 # 모든 JSON은 output 한 폴더에 생성합니다.
 # 보강공사는 기존 파일명을 유지하고 저압/고압은 접두사로 충돌을 방지합니다.
+REINFORCEMENT_FORMATS = ("reinforcement", "low_construction")
+
 SHEET_CONFIG = {
     "보강공사": {"output_dir": OUTPUT_DIR, "work_type": "reinforcement", "prefix": "", "include_extra": False},
+    "저압시공": {"output_dir": OUTPUT_DIR, "work_type": "low_construction", "prefix": "lowc_", "include_extra": False},
     "저압": {"output_dir": OUTPUT_DIR, "work_type": "low_voltage", "prefix": "low_", "include_extra": True},
     "고압": {"output_dir": OUTPUT_DIR, "work_type": "high_voltage", "prefix": "high_", "include_extra": True},
     "보강공사_중계표": {"output_dir": OUTPUT_DIR, "work_type": "relay_table", "prefix": "relay_", "include_extra": True},
@@ -120,7 +123,7 @@ def normalize_status(raw, work_type):
         )}
         return mapping.get(compact, s)
 
-    if work_type == "reinforcement":
+    if work_type in REINFORCEMENT_FORMATS:
         mapping = {
             "긴급": "긴급",
             "계기교체(1순위)": "계기교체(1순위)",
@@ -445,7 +448,7 @@ def is_map_json_file(name):
     return any(
         name in {f"{prefix}tiles_index.json", f"{prefix}branches.json"}
         or (name.startswith(f"{prefix}tile_") and name.endswith(".json"))
-        for prefix in ("", "low_", "high_", "relay_")
+        for prefix in ("", "low_", "high_", "relay_", "lowc_")
     )
 
 
@@ -456,7 +459,7 @@ def install_generated_json(staging_dir, output_dir):
     for name in sorted(new_names, key=lambda name: name.endswith("tiles_index.json")):
         os.replace(os.path.join(staging_dir, name), os.path.join(output_dir, name))
     for name in os.listdir(output_dir):
-        if is_map_json_file(name) and name not in new_names:
+        if is_map_json_file(name) and name not in new_names and (not name.startswith("lowc_") or "lowc_tiles_index.json" in new_names):
             os.remove(os.path.join(output_dir, name))
 
 
@@ -467,7 +470,7 @@ def convert_sheet(ws, sheet_name, config):
     prefix = config.get("prefix", "")
 
     headers, header_map = get_header_map(ws)
-    if work_type == "reinforcement" and len(headers) > max(REINFORCEMENT_DETAIL_COLUMNS.values()):
+    if work_type in REINFORCEMENT_FORMATS and len(headers) > max(REINFORCEMENT_DETAIL_COLUMNS.values()):
         for name, column in (("계약번호", "B"), ("공동주택명", "I"), ("상호명", "J"), ("계기번호", "M")):
             header_map.setdefault(name, REINFORCEMENT_DETAIL_COLUMNS[column])
         if "주소" not in header_map and "지번주소" not in header_map and not find_road_col(header_map):
@@ -478,7 +481,7 @@ def convert_sheet(ws, sheet_name, config):
     address_col_name = "지번주소" if "지번주소" in header_map else "주소"
 
     missing = [c for c in BASE_REQUIRED_COLS if c not in header_map]
-    if work_type == "reinforcement":
+    if work_type in REINFORCEMENT_FORMATS:
         missing = [c for c in missing if c not in {"변대전산화", "변대주명"}]
         if len(headers) <= max(REINFORCEMENT_DETAIL_COLUMNS.values()):
             missing.append("상세정보 열(B·C·D·G·H·I·J·M·N·O)")
@@ -577,7 +580,7 @@ def convert_sheet(ws, sheet_name, config):
             "m": meter_no
         }
 
-        if work_type == "reinforcement":
+        if work_type in REINFORCEMENT_FORMATS:
             row_data["sheetDetail"] = [
                 excel_display_string(row[i] if i < len(row) else None)
                 for i in REINFORCEMENT_DETAIL_COLUMNS.values()
@@ -589,7 +592,7 @@ def convert_sheet(ws, sheet_name, config):
 
         # 보강공사만: 엑셀의 실제 P열에 '3상'이 있으면 마커용 플래그만 추가합니다.
         # 기존 필드/표시/상태 로직은 변경하지 않습니다.
-        if work_type == "reinforcement" and len(row) >= 16:
+        if work_type in REINFORCEMENT_FORMATS and len(row) >= 16:
             p_value = excel_display_string(row[15])
             if "3상" in p_value:
                 row_data["p3"] = True
@@ -632,7 +635,7 @@ def convert_sheet(ws, sheet_name, config):
         groups[group_key]["rows"].append(row_data)
         valid_rows += 1
 
-        if work_type == "reinforcement":
+        if work_type in REINFORCEMENT_FORMATS:
             meter_key = priority_meter_key(meter_no)
             rank = REINFORCEMENT_PRIORITY.get(status)
             if meter_key and rank is not None:
@@ -643,7 +646,7 @@ def convert_sheet(ws, sheet_name, config):
 
     groups_list = list(groups.values())
     removed_priority_duplicates = 0
-    if work_type == "reinforcement":
+    if work_type in REINFORCEMENT_FORMATS:
         groups_list, removed_priority_duplicates = filter_reinforcement_priority_rows(
             groups_list, priority_winners
         )
@@ -679,14 +682,14 @@ def convert_sheet(ws, sheet_name, config):
         })
 
     tile_index = write_packed_tiles(groups_list, output_dir, prefix, config.get("max_json_bytes", MAX_JSON_BYTES),
-                                   versioned=work_type == "reinforcement")
+                                   versioned=work_type in REINFORCEMENT_FORMATS)
     index_data = {
         "step": STEP, "layout": "packed-v1", "maxFileBytes": config.get("max_json_bytes", MAX_JSON_BYTES),
         "grouping": "coordinate-v1", "tiles": tile_index
     }
     if work_type != "reinforcement":
         index_data.update({"workType": work_type, "sheet": sheet_name})
-    else:
+    if work_type in REINFORCEMENT_FORMATS:
         index_data["reinforcementPoleLayout"] = REINFORCEMENT_POLE_LAYOUT
         index_data["sheetDetailHeadings"] = [
             "" if headers[i] is None else str(headers[i]) for i in REINFORCEMENT_DETAIL_COLUMNS.values()
@@ -704,7 +707,7 @@ def convert_sheet(ws, sheet_name, config):
         "skipped_no_id": skipped_no_id,
         "coordinate_source": coordinate_source,
         "removed_priority_duplicates": removed_priority_duplicates,
-        **({"pole_preview": reinforcement_pole_preview(groups_list, headers)} if work_type == "reinforcement" else {}),
+        **({"pole_preview": reinforcement_pole_preview(groups_list, headers)} if work_type in REINFORCEMENT_FORMATS else {}),
     }
 
 
@@ -717,14 +720,14 @@ def main():
 
     wb = load_workbook(INPUT_FILE, data_only=True, read_only=True)
 
-    missing_sheets = [name for name in SHEET_CONFIG if name not in wb.sheetnames]
+    missing_sheets = [name for name in SHEET_CONFIG if name != "저압시공" and name not in wb.sheetnames]
     if missing_sheets:
         wb.close()
         raise ValueError(f"엑셀에 필요한 시트가 없습니다: {missing_sheets}")
 
     print("=" * 64)
-    print("KDN MAP 4개 작업 변환 시작")
-    print("보강공사 / 저압 / 고압 / 중계표")
+    print("KDN MAP 작업 변환 시작")
+    print("보강공사 / 저압 / 고압 / 중계표 / 저압시공(선택)")
     print("=" * 64)
 
     try:
@@ -733,6 +736,8 @@ def main():
         os.makedirs(output_parent, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="kdn_json_", dir=output_parent) as staging:
             for sheet_name, config in SHEET_CONFIG.items():
+                if sheet_name not in wb.sheetnames:
+                    continue
                 print(f"\n[{sheet_name}] 변환 중...")
                 result = convert_sheet(wb[sheet_name], sheet_name, dict(config, output_dir=staging))
                 print(
@@ -740,7 +745,7 @@ def main():
                     f"/ 데이터 파일 {result['tiles']:,}개 (파일당 최대 24.5MB)"
                 )
                 print(f"  좌표 열: {result['coordinate_source']} / 좌표 누락·오류 제외 {result['skipped_no_coord']:,}행")
-                if config["work_type"] == "reinforcement":
+                if config["work_type"] in REINFORCEMENT_FORMATS:
                     print(f"  1~3순위 계기번호 중복 제외 {result['removed_priority_duplicates']:,}행 (긴급은 모두 유지)")
             install_generated_json(staging, OUTPUT_DIR)
     finally:
