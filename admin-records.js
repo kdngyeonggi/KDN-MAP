@@ -282,7 +282,7 @@ export function createRecordService({authorize,active,api,reader=makeFirebaseRea
     const counts=()=>"작업 상태 "+num(statuses)+"건 · 마커 메모 "+num(memos)+"건";
     try {
       do {
-        check();const p=await api("/api/status/reset",{method:"POST",body:{part,cursor,scope}});
+        check();const p=await api("/api/status/reset-map",{method:"POST",body:{part,cursor,scope},signal:opt.signal});
         if(p?.scope!==scope || ![p.statuses,p.memos,p.newer,p.deleted].every(n=>Number.isSafeInteger(n)&&n>=0) ||
           p.deleted!==p.statuses+p.memos || !(p.next===null || (typeof p.next==="string" && p.next && !seen.has(p.next))))
           throw Error("작업 상태·메모 초기화 응답을 확인할 수 없습니다. 관리 함수와 웹 파일의 버전을 확인하세요.");
@@ -292,7 +292,7 @@ export function createRecordService({authorize,active,api,reader=makeFirebaseRea
       return {scope,deleted:statuses+memos,statuses,memos,newer};
     }catch(e){
       const reason=e.message==="초기화할 파트를 다시 선택하세요." && cursor===null
-        ?"메모 초기화를 지원하는 관리 함수가 배포되었는지 확인하세요 (UPDATE_RESET.cmd).":e.message;
+        ?"메모 초기화를 지원하는 관리 함수가 배포되었는지 확인하세요 (UPDATE_MAP_RESET.cmd).":e.message;
       throw Error("초기화 중단 · 서버에서 확인한 삭제: "+counts()+". "+reason);
     }finally{cached.delete(part);}
   }

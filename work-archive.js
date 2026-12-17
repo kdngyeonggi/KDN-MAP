@@ -55,7 +55,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
  el.innerHTML='<section class="panel"><h3>대상 파트</h3>'+partNav+'</section>'+
   '<div class="panes"><section class="panel"><div class="tinylabel">01 / ARCHIVE</div><div id="kdnArchiveDates"></div></section>'+
   '<section class="panel"><div class="tinylabel">02 / DOWNLOAD</div><h3>선택 일자 작업내역</h3><p id="kdnArchiveDay"></p><div id="kdnArchiveActions"></div><p id="kdnArchiveMsg" class="notice" role="status"></p>'+
-  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">실시간 연결 중…</p></div>':"")+
+  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">실시간 연결 중…</p><button type="button" data-action="resetMap" class="secondary">지도만 초기화</button><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
   '</section></div>';
  const $=q=>el.querySelector(q);
  const msg=(text,error=false)=>{if(signal.aborted)return;const node=$("#kdnArchiveMsg");node.className="notice"+(error?" err":"");node.textContent=text;};
@@ -73,6 +73,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    (high?'<button type="button" data-action="zip" class="secondary" '+(!photoCount?"disabled":"")+'>사진 다운로드</button>'+
    (canDelete?'<button type="button" data-action="deletePhotos" class="danger" '+(!photoCount?"disabled":"")+'>사진내역 삭제</button>':''):'');
   el.querySelectorAll("[data-part]").forEach(b=>b.disabled=busy);
+  if(canDelete)$("[data-action=resetMap]").disabled=busy;
   if(busy)el.querySelectorAll("button,input,select").forEach(b=>b.disabled=true);
  }
  function changeDate(next){
@@ -138,6 +139,17 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    msg("사진 "+num(count)+"장 삭제 완료");await refresh(true,true);
   });
  }
+ function resetMap(){
+  if(!confirm(label+" 파트의 지도만 초기화할까요? 선택한 날짜와 관계없이 이 파트 전체의 현재 작업 상태와 마커 메모를 지웁니다. 저장된 작업 이력과 사진은 유지됩니다."))return;
+  if(!confirm(label+" 지도 초기화를 실행할까요? 삭제한 마커 메모는 복구할 수 없습니다."))return;
+  void withBusy(async()=>{
+   msg("지도 초기화 준비 중…");
+   const r=await (await records()).reset(part,{scope:"status-and-memos-v2",signal,progress:t=>msg(t)});
+   msg("지도 초기화 완료 · 작업 상태 "+num(r.statuses)+"건 · 마커 메모 "+num(r.memos)+"건"+
+    (r.newer?" · 초기화 시작 이후의 변경 "+num(r.newer)+"건은 유지했습니다.":""));
+   await refresh(true,true);
+  });
+ }
  function deleteRecords(wholeMonth){
   const chosen=wholeMonth?month:date, title=label+" "+chosen;
   if(wholeMonth){
@@ -170,6 +182,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   else if(target.id==="kdnMonthDelete"&&canDelete)deleteRecords(true);
   else if(target.dataset.action==="excel"&&daily?.length)void withBusy(()=>exportFiles(false));
   else if(target.dataset.action==="zip"&&high&&daily?.length)void withBusy(()=>exportFiles(true));
+  else if(target.dataset.action==="resetMap"&&canDelete)resetMap();
   else if(target.dataset.action==="deleteExcel"&&canDelete&&daily?.some(r=>!r.photoOnly))deleteRecords(false);
   else if(target.dataset.action==="deletePhotos"&&high&&canDelete&&daily)deletePhotos();
  };
