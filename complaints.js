@@ -105,3 +105,24 @@ export function verifyMarkerComplaints(api,body){
   retry.onclick=()=>void load();void load();
  });
 }
+
+export function confirmMarkerComplaints(items){
+ const dialog=node("dialog",null,"kdn-complaint-dialog");
+ const heading=node("h2","민원개소"),status=node("p","작업 전에 아래 민원사항을 확인해 주세요.");
+ const list=node("div",null,"kdn-complaint-alert-list"),actions=node("div",null,"actions");
+ for(const item of items){
+  const card=node("article",null,"kdn-complaint-item");
+  if(item.meters?.length)card.append(node("strong","해당 계기: "+item.meters.join(", ")));
+  card.append(node("p",item.note||"민원개소로 등록되어 있습니다. 작업 전 관리자에게 확인해 주세요.","kdn-complaint-note"));
+  list.append(card);
+ }
+ const cancel=button("닫기","sub"),done=button("확인하고 작업 열기","primary");
+ actions.append(cancel,done);dialog.append(heading,status,list,actions);
+ dialog.setAttribute("aria-label","작업 전 민원 확인");document.body.append(dialog);
+ return new Promise(resolve=>{
+  const finish=proceed=>{if(dialog.open)dialog.close();dialog.remove();resolve(proceed);};
+  cancel.onclick=()=>finish(false);done.onclick=()=>finish(true);
+  dialog.addEventListener("cancel",e=>{e.preventDefault();finish(false);});
+  try{dialog.showModal();done.focus();}catch{finish(false);}
+ });
+}

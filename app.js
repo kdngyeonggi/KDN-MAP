@@ -1,3 +1,4 @@
+import { createComplaintTileCache } from "./complaint-cache.js?v=77-viewport";
 import { stableRowKey, safeDocId, markerMemoKey, displayWorker as getDisplayUserId, formatWorkTime as formatStatusChangeTime } from "./work-keys.js?v=51";
 import { RESTRICTED_ACCOUNT_MESSAGE, isTemporarilyRestrictedUser } from "./account-access.js?v=admin-portal-v46";
 import { createWorkerViewport } from "./worker-viewport.js?v=nav-resume-v60";
@@ -4187,7 +4188,38 @@ function getSafeAreaBounds(branchNames) {
 }
 
 const installTileByRow = new WeakMap();
-let checkingMarkerComplaint=false;
+let complaintScope=null, complaintClick=0, complaintDialogOpen=false, complaintActivity=0;
+let complaintWarmTimer, complaintWarningTimer;
+function getComplaintScope() {
+  const session=window.KDN_CONTEXT;
+  if(!session?.api||!["worker","admin"].includes(session.me?.role))return null;
+  if(complaintScope?.session!==session||complaintScope.part!==activeWorkType||complaintScope.dataset!==loadedTiles){
+    complaintScope?.cache.clear();
+    complaintScope={session,part:activeWorkType,dataset:loadedTiles,cache:createComplaintTileCache(session.api,activeWorkType)};
+  }
+  return complaintScope;
+}
+function prefetchViewportComplaints(){
+  const scope=getComplaintScope();
+  if(!scope||document.hidden||!markerMap.size||Date.now()-complaintActivity>120000)return;
+  const bounds=getPlainBounds();
+  const files=tileMeta.filter(t=>loadedTiles.has(t.file)&&intersects(t,bounds)).slice(0,12).map(t=>resolveDataFile(t.file));
+  if(files.length)void scope.cache.load(files).catch(()=>{});
+}
+function showComplaintCheckError(){
+  const id="kdn-complaint-check-error";
+  let warning=document.getElementById(id);
+  if(!warning){
+    warning=document.createElement("div");
+    warning.id=id;
+    warning.setAttribute("role","alert");
+    warning.style.cssText="position:fixed;bottom:52px;left:12px;z-index:10020;max-width:calc(100% - 24px);padding:10px;background:#fff4d5;border:1px solid #957128;border-radius:8px;color:#3b2d12;font:14px sans-serif";
+    document.body.append(warning);
+  }
+  warning.textContent="민원을 확인하지 못했습니다. 연결을 확인한 뒤 마커를 다시 눌러 주세요.";
+  clearTimeout(complaintWarningTimer);
+  complaintWarningTimer=setTimeout(()=>warning.remove(),6500);
+}
 function mergeLoadedGroup(incoming) {
   if (!incoming?.n || !Array.isArray(incoming.rows) ||
       !isUsableMapCoordinate(incoming.y, incoming.x)) return;
@@ -4415,22 +4447,34 @@ async function drawMarkers(items, refreshId = refreshGeneration, dataset = loade
       });
       kakao.maps.event.addListener(marker, "click", async function () {
         const current = groupMap.get(groupNo);
-        if (!current || !canAccessGroup(current) || checkingMarkerComplaint) return;
-        const session=window.KDN_CONTEXT;
-        if (session?.api && ["worker", "admin"].includes(session.me?.role)) {
-          checkingMarkerComplaint=true;
-          const part=activeWorkType, dataset=loadedTiles;
-          const files=[...new Set(getInfoRowEntries(current).map(({row})=>installTileByRow.get(row)).filter(Boolean))];
-          closeInfo();
+        if (!current || !canAccessGroup(current) || complaintDialogOpen) return;
+        const ticket=++complaintClick, scope=getComplaintScope();
+        complaintActivity=Date.now();
+        document.getElementById("kdn-complaint-check-error")?.remove();
+        if(scope){
+          const stillSelected=()=>ticket===complaintClick&&getComplaintScope()===scope&&markerMap.get(groupNo)===marker;
+          const files=[...new Set(getVisibleRowEntries(current).map(({row})=>installTileByRow.get(row)).filter(Boolean))];
           try {
-            const {verifyMarkerComplaints}=await import("./complaints.js?v=77-complaints");
-            if(part!==activeWorkType||dataset!==loadedTiles||session?.uid!==window.KDN_CONTEXT?.uid)return;
-            if(!await verifyMarkerComplaints(session.api,{part,group:groupNo,files}))return;
-            if(part!==activeWorkType||dataset!==loadedTiles||session?.uid!==window.KDN_CONTEXT?.uid)return;
+            let items=scope.cache.peek(groupNo,files);
+            if(items===null){
+              await scope.cache.load(files);
+              if(!stillSelected())return;
+              items=scope.cache.peek(groupNo,files);
+              if(items===null)throw Error("missing complaint coverage");
+            }
+            if(items.length){
+              const {confirmMarkerComplaints}=await import("./complaints.js?v=77-viewport");
+              if(!stillSelected()||complaintDialogOpen)return;
+              closeInfo();
+              complaintDialogOpen=true;
+              try{if(!await confirmMarkerComplaints(items))return;}
+              finally{complaintDialogOpen=false;}
+              if(!stillSelected())return;
+            }
           } catch {
-            alert("민원을 확인할 수 없습니다. 지도를 새로고침한 뒤 다시 시도해 주세요.");
+            if(stillSelected())showComplaintCheckError();
             return;
-          } finally {checkingMarkerComplaint=false;}
+          }
         }
         const latest=groupMap.get(groupNo);
         if(!latest||!canAccessGroup(latest))return;
@@ -4456,6 +4500,9 @@ async function drawMarkers(items, refreshId = refreshGeneration, dataset = loade
 
   if (!isCurrent()) return;
   markers = visibleItems.map(g => markerMap.get(g.n));
+  complaintActivity=Date.now();
+  clearTimeout(complaintWarmTimer);
+  if(visibleItems.length)complaintWarmTimer=setTimeout(prefetchViewportComplaints,100);
   // Panning changes visible marker objects, not the selected branch's total counts.
   updateMarkerCount(matchedItems, getMeterCountBaseGroups());
   updateStatusSummary(matchedItems);
@@ -4573,8 +4620,10 @@ function init() {
   workerViewport.seed(initialKey);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) workerViewport.save();
+    else {complaintActivity=Date.now();prefetchViewportComplaints();}
   });
   window.addEventListener("pagehide", workerViewport.save);
+  setInterval(prefetchViewportComplaints,15000);
 
   Promise.all([
     fetchJsonFresh(resolveDataFile("tiles_index.json")),
