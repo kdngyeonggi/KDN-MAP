@@ -2970,17 +2970,20 @@ function infoRowWithCopy(label, value, copyLabel, addressField) {
   `;
 }
 
-function renderReinforcementSheetDetails(headings, rows, meterValues) {
-  const columns = ["B", "C", "D", "G", "H", "I", "J", "M", "N", "O"];
-  const values = rows.map(row => {
+function getReinforcementSheetDetailRows(rows) {
+  return rows.map(row => {
     const cells = Array.isArray(row.sheetDetail) ? row.sheetDetail : [];
-    if (cells.length !== columns.length || getOriginalRowStatus(row) !== "계기교체(3순위)") return cells;
+    if (cells.length !== 10 || getOriginalRowStatus(row) !== "계기교체(3순위)") return cells;
     // Some priority-3 records contain the pole name followed by the pole number.
     // Normalize the display copy before grouping, never the source row or work history.
     const [nameCandidate, numberCandidate] = cells.slice(8);
     if (!/[가-힣]/u.test(nameCandidate) || !/^(?:[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*|-|–|—)?$/.test(numberCandidate)) return cells;
     return [...cells.slice(0, 8), numberCandidate, nameCandidate];
   });
+}
+function renderReinforcementSheetDetails(headings, rows, meterValues) {
+  const columns = ["B", "C", "D", "G", "H", "I", "J", "M", "N", "O"];
+  const values = getReinforcementSheetDetailRows(rows);
   if (values.some(row => row.length !== columns.length)) return "<p>상세정보를 읽지 못했습니다. 지도를 새로고침해 주세요.</p>";
   // Share base-address and pole fields once within the existing address bucket.
   // Keep source rows, bucket indices and status identities unchanged.
@@ -3215,12 +3218,23 @@ window.closeRequestPopup = function() {
   }
 };
 
-function renderExtraWorkDetails(bucket) {
+function renderExtraWorkDetails(bucket, compact = false) {
   if (usesReinforcementRules()) return "";
   return bucket.rows.map((r, localIdx) => {
     const requestValue = String(r.request || "").trim();
     const encodedRequest = encodeURIComponent(requestValue).replaceAll("'", "%27");
     const meter = escapeHtml(r.m || "-");
+    if(compact){
+      const fields=[
+        ...(activeWorkType==="high_voltage"?[["계약전력",r.contractPower],["용도",r.purpose]]:[["신청자",r.applicant],["신청자연락처",r.applicantPhone]]),
+        ["고객명",r.customerName],["고객연락처_1",r.customerPhone1],["고객연락처_2",r.customerPhone2],
+        ...(usesLowVoltageStatuses()?[["고객연락 여부",r.customerContactStatus]]:[]),
+        ["검침원",r.meterReader],["검침원연락처",r.meterReaderPhone],["모뎀맥",r.modemMac]
+      ].flatMap(([label,v])=>String(v??"").trim()?[`<div style="white-space:pre-wrap;"><strong>${label}:</strong> ${escapeHtml(v)}</div>`]:[]).join("");
+      if(!fields&&!requestValue)return "";
+      const request=requestValue?`<div style="margin-top:4px;"><button type="button" onclick="openRequestPopup('${encodedRequest}')" style="border:1px solid #d1d5db;background:white;color:#111827;padding:3px 7px;border-radius:7px;font-size:11px;cursor:pointer;">요청사항</button></div>`:"";
+      return `<details class="meter-extra" style="margin-top:6px;font-size:12px;word-break:break-word;"><summary style="cursor:pointer;font-weight:650;">추가 정보</summary>${fields}${request}</details>`;
+    }
     return `
       <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #d1d5db;">
         ${bucket.rows.length > 1 ? `<div style="font-weight:900;margin-bottom:6px;color:#111827;">계기 ${meter}</div>` : ""}
@@ -3598,6 +3612,67 @@ function openPartialStatusPopup(groupNo) {
   dialog.showModal();
 }
 
+function getMeterAddressTail(value) {
+  const text=String(value??"").normalize("NFKC").replace(/\s+/g," ").trim()
+    .replace(/^\s*(?:\[\d{5}\]|\(\d{5}\)|\d{5})\s*/,"");
+  const match=text.match(/(?:^|\s)(?:산\s*)?\d+(?:-\d*)?(?:번지)?(?=$|\s)/);
+  return match ? text.slice((match.index||0)+match[0].length).trim() : "";
+}
+
+function renderGroupedMeterDetails(bucket,group,meterValues,headings) {
+  const construction=activeWorkType==="low_construction";
+  const sheet=construction&&headings?getReinforcementSheetDetailRows(bucket.rows):[];
+  const field=(i,col,fallback)=>String((sheet[i]?.length===10?sheet[i][col]:fallback)??"").trim();
+  const clean=v=>/^[–—-]$/.test(v)?"":v;
+  const prepared=bucket.rows.map((r,i)=>({
+    contract:field(i,0,r.c),inflow:clean(field(i,1,r.inflowName)),
+    inflowNo:clean(field(i,2,r.inflowNo??(construction&&!/^(?:COORD|METER|CONTRACT|ROW):/i.test(r.statusGroupNo||"")?r.statusGroupNo:""))),
+    lot:clean(field(i,3,r.f)),road:clean(field(i,4,r.r)),
+    apt:field(i,5,r.h),store:field(i,6,r.i),meter:field(i,7,r.m),
+    transformerNo:clean(field(i,8,construction?r.poleTransformerNo??r.n2:r.n2)),
+    transformer:clean(field(i,9,r.o)),note:String(r.j??"").trim()
+  }));
+  const geo=[
+    ["inflow","인입주명",1],["inflowNo",construction?"인입주전산화번호":"인입주번호",2],
+    ["lot","지번주소",3,true],["road","도로명주소",4,true],
+    ["transformerNo",construction?"변대전산화번호":"변대전산화",8],["transformer","변대주명",9]
+  ].map(([key,label,col,address])=>({key,label:(construction&&headings?.[col])||label,address}));
+  const common=new Map();
+  for(const {key,address} of geo){
+    const values=prepared.map(r=>address?getBaseAddressLabel(r[key]):r[key]);
+    if(values[0]&&values.every(v=>v===values[0]))common.set(key,values[0]);
+  }
+  if(!prepared.some(r=>r.inflow)&&group.b)common.set("inflow",String(group.b).trim());
+
+  const compact=(label,value,copy=true,bold=false)=>{
+    if(!value)return "";
+    const raw=encodeURIComponent(value).replaceAll("'","%27"), rawLabel=encodeURIComponent(label).replaceAll("'","%27");
+    return `<div style="display:flex;align-items:flex-start;gap:8px;margin-top:4px;">
+      <div style="flex:1;min-width:0;font-size:12px;color:#${bold?"111827":"555"};word-break:break-word;${bold?"font-weight:700;":""}"><strong>${escapeHtml(label)}:</strong> ${escapeHtml(value)}</div>
+      ${copy?`<button type="button" onclick="copyFieldValue(decodeURIComponent('${raw}'), decodeURIComponent('${rawLabel}'))" style="border:1px solid #d1d5db;background:#fff;color:#111827;padding:3px 7px;border-radius:7px;font-size:11px;cursor:pointer;flex-shrink:0;">복사</button>`:""}
+    </div>`;
+  };
+  const header=geo.filter(f=>common.has(f.key)).map(f=>infoRowWithCopy(f.label,common.get(f.key),f.label,f.address===true)).join("");
+  return (header?`<div class="common-meter-info">${header}</div>`:"")+prepared.map((r,i)=>{
+    const item=meterValues[i],status=item?.status;
+    const install=activeWorkType==="high_voltage"&&item?.canInstall;
+    const tails=[...new Set(["lot","road"].filter(key=>common.has(key)).map(key=>getMeterAddressTail(r[key])).filter(Boolean))];
+    const extra=renderExtraWorkDetails({rows:[bucket.rows[i]]},true);
+    return `<div class="meter-item" style="margin-top:8px;padding:10px;border:1px solid #e5e7eb;border-radius:8px;">
+      ${compact("계기번호",r.meter||String(item?.meter||"-"),true,true)}
+      ${status?`<span style="font-size:11px;color:#475569;">${renderStatusPickerLabel({value:status,textContent:getStatusOptionLabel(status)})}</span>`:""}
+      ${install?`<button type="button" class="kdn-install-trigger" data-install-meter="${item.rowIndex}">어플작성</button><input type="checkbox" disabled ${status==="모뎀설치"?"checked":""} aria-label="계기 작업 완료">`:""}
+      ${compact("계약번호",r.contract)}
+      ${compact("공동주택명",r.apt)}
+      ${compact("상호명",r.store)}
+      ${geo.filter(f=>!common.has(f.key)).map(f=>compact(f.label,r[f.key])).join("")}
+      ${tails.length?compact("상세주소",tails.join(" / "),false):""}
+      ${compact("비고",r.note,false)}
+      ${extra}
+    </div>`;
+  }).join("");
+}
+
 function renderInfo(group) {
   closeStatusPicker();
   if (!canAccessGroup(group)) {
@@ -3696,7 +3771,9 @@ function renderInfo(group) {
 
         <div id="detail-${bucketIndex}" class="detail-box"
           style="display:${open};margin-top:8px;padding:10px;border:1px solid #e5e7eb;border-radius:10px;background:#fff;font-size:12px;line-height:1.6;word-break:break-word;">
-          ${usesReinforcementRules() && reinforcementSheetHeadings ?
+          ${["high_voltage","low_voltage","low_construction"].includes(activeWorkType)?
+            renderGroupedMeterDetails(bucket,group,meterValues,reinforcementSheetHeadings):
+            usesReinforcementRules() && reinforcementSheetHeadings ?
             renderReinforcementSheetDetails(reinforcementSheetHeadings, bucket.rows, meterValues) : `
           <div class="common-meter-info">
             ${infoRowWithCopy("인입주명", commonValue("inflowName") || group.b || "-", "인입주명")}
