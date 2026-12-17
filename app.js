@@ -4416,9 +4416,10 @@ async function drawMarkers(items, refreshId = refreshGeneration, dataset = loade
       kakao.maps.event.addListener(marker, "click", async function () {
         const current = groupMap.get(groupNo);
         if (!current || !canAccessGroup(current) || checkingMarkerComplaint) return;
-        if (window.KDN_CONTEXT?.me?.role === "worker") {
+        const session=window.KDN_CONTEXT;
+        if (session?.api && ["worker", "admin"].includes(session.me?.role)) {
           checkingMarkerComplaint=true;
-          const part=activeWorkType, session=window.KDN_CONTEXT, dataset=loadedTiles;
+          const part=activeWorkType, dataset=loadedTiles;
           const files=[...new Set(getInfoRowEntries(current).map(({row})=>installTileByRow.get(row)).filter(Boolean))];
           closeInfo();
           try {
