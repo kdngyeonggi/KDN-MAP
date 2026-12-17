@@ -18,3 +18,25 @@
 .kdn-archive-count{border-top:1px solid #e5edf4;margin-top:20px}
 .kdn-archive-count div{display:flex;flex-wrap:wrap;gap:7px}
 .kdn-archive-count div span{border-radius:7px;background:#f3f7f6;padding:6px 7px;font-size:13px}
+
+/* Scanner framing is square; guideCrop uses the same 13% inset. */
+.kdn-qr-screen{box-sizing:border-box;width:min(440px,calc(100% - 24px));max-height:92dvh;overflow:auto;border:0;border-radius:18px;padding:14px;background:#f8f7ee;color:#17362d;box-shadow:0 12px 40px #101d16aa}
+.kdn-qr-screen::backdrop{background:#10251caa}
+.kdn-qr-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.kdn-qr-head h3{margin:0;font-size:19px}
+.kdn-install .kdn-qr-stage{position:relative;width:min(100%,52dvh);aspect-ratio:1;margin:0 auto;overflow:hidden;background:#10251c;border-radius:14px}
+.kdn-install .kdn-qr-stage video{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover}
+.kdn-qr-guide{position:absolute;inset:13%;border:3px solid #fff1a6;border-radius:10px;box-shadow:0 0 0 200px #091a125e;pointer-events:none}
+.kdn-qr-screen [data-qr-state]{margin:10px 0;min-height:34px;font-size:14px;line-height:1.4}
+.kdn-qr-actions{display:flex;gap:8px}
+.kdn-qr-actions>button{flex:1}
+.kdn-qr-screen details{margin-top:10px;font-size:13px}
+.kdn-qr-screen details label{margin:8px 0}
+
+#kdnArchiveActions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#kdnArchiveActions .kdn-archive-button,.kdn-archive-count .kdn-archive-button{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 12px;border-radius:10px;font-size:14px;font-weight:700;line-height:1.3;text-align:center}
+#kdnArchiveActions .kdn-archive-button:only-child{grid-column:1/-1}
+#kdnArchiveActions .kdn-archive-neutral,.kdn-archive-count .kdn-archive-neutral{border:1px solid #cad9cf;background:#f4f8f5;color:#204939}
+#kdnArchiveActions .kdn-archive-neutral:hover:not(:disabled),.kdn-archive-count .kdn-archive-neutral:hover:not(:disabled){background:#e6f1e9}
+#kdnArchiveActions .kdn-archive-button:disabled,.kdn-archive-count .kdn-archive-button:disabled{opacity:.48;cursor:not-allowed}
+.kdn-archive-count .kdn-archive-button{width:100%;margin-top:4px}

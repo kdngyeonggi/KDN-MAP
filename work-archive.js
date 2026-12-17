@@ -55,7 +55,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
  el.innerHTML='<section class="panel"><h3>대상 파트</h3>'+partNav+'</section>'+
   '<div class="panes"><section class="panel"><div class="tinylabel">01 / ARCHIVE</div><div id="kdnArchiveDates"></div></section>'+
   '<section class="panel"><div class="tinylabel">02 / DOWNLOAD</div><h3>선택 일자 작업내역</h3><p id="kdnArchiveDay"></p><div id="kdnArchiveActions"></div><p id="kdnArchiveMsg" class="notice" role="status"></p>'+
-  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">실시간 연결 중…</p><button type="button" data-action="resetMap" class="secondary">지도만 초기화</button><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
+  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">실시간 연결 중…</p><button type="button" data-action="resetMap" class="kdn-archive-button kdn-archive-neutral">지도만 초기화</button><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
   '</section></div>';
  const $=q=>el.querySelector(q);
  const msg=(text,error=false)=>{if(signal.aborted)return;const node=$("#kdnArchiveMsg");node.className="notice"+(error?" err":"");node.textContent=text;};
@@ -68,10 +68,10 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    '<p class="mini">한국시간 기준'+(canDelete?" · 전체기록 삭제 대상: "+month:"")+'</p>';
   const hasExcel=daily?.some(r=>!r.photoOnly), photoCount=daily?.reduce((n,r)=>n+(r.slots?.length||0),0)||0;
   $("#kdnArchiveDay").textContent=date+(daily?' · 작업내역 '+num(daily.filter(r=>!r.photoOnly).length)+'건'+(high?' · 사진 '+num(photoCount)+'장':''):'');
-  $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary" '+(!hasExcel?"disabled":"")+'>엑셀 다운로드</button>'+
-   (canDelete?'<button type="button" data-action="deleteExcel" class="danger" '+(!hasExcel?"disabled":"")+'>엑셀내역 삭제</button>':"")+
-   (high?'<button type="button" data-action="zip" class="secondary" '+(!photoCount?"disabled":"")+'>사진 다운로드</button>'+
-   (canDelete?'<button type="button" data-action="deletePhotos" class="danger" '+(!photoCount?"disabled":"")+'>사진내역 삭제</button>':''):'');
+  $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary kdn-archive-button" '+(!hasExcel?"disabled":"")+'>엑셀 다운로드</button>'+
+   (canDelete?'<button type="button" data-action="deleteExcel" class="danger kdn-archive-button" '+(!hasExcel?"disabled":"")+'>엑셀내역 삭제</button>':"")+
+   (high?'<button type="button" data-action="zip" class="kdn-archive-button kdn-archive-neutral" '+(!photoCount?"disabled":"")+'>사진 다운로드</button>'+
+   (canDelete?'<button type="button" data-action="deletePhotos" class="danger kdn-archive-button" '+(!photoCount?"disabled":"")+'>사진내역 삭제</button>':''):'');
   el.querySelectorAll("[data-part]").forEach(b=>b.disabled=busy);
   if(canDelete)$("[data-action=resetMap]").disabled=busy;
   if(busy)el.querySelectorAll("button,input,select").forEach(b=>b.disabled=true);

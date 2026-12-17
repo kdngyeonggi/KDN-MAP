@@ -20,13 +20,23 @@ async function pixels(file){
 const b64=blob=>new Promise((ok,err)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=err;r.readAsDataURL(blob);});
 let nativeQr;
 try{if(typeof globalThis.BarcodeDetector==='function')nativeQr=new globalThis.BarcodeDetector({formats:['qr_code']});}catch{}
-const oldDecode=(img)=>{const w=img.videoWidth||img.naturalWidth,h=img.videoHeight||img.naturalHeight;if(!w||!h)return '';
- const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(w,h));canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
- const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0,canvas.width,canvas.height);const p=c.getImageData(0,0,canvas.width,canvas.height);
- return globalThis.jsQR?.(p.data,p.width,p.height,{inversionAttempts:'attemptBoth'})?.data||'';};
-async function decode(img){
- if(nativeQr){try{const codes=await nativeQr.detect(img);if(codes.length)return codes.map(x=>x.rawValue);}catch{}}
- return [oldDecode(img)];
+export function guideCrop(width,height){
+ const side=Math.min(width,height)*.74;
+ return [(width-side)/2,(height-side)/2,side,side];
+}
+function paintQr(canvas,img,w,h,crop,max){
+ const [x,y,cw,ch]=crop||[0,0,w,h],scale=Math.min(1,max/Math.max(cw,ch));
+ canvas.width=Math.max(1,Math.round(cw*scale));canvas.height=Math.max(1,Math.round(ch*scale));
+ const c=canvas.getContext('2d',{willReadFrequently:true});
+ c.drawImage(img,x,y,cw,ch,0,0,canvas.width,canvas.height);return c;
+}
+async function decode(img,canvas,guided=false){
+ const w=img.videoWidth||img.naturalWidth,h=img.videoHeight||img.naturalHeight;
+ if(!w||!h)return [];
+ const ctx=paintQr(canvas,img,w,h,guided?guideCrop(w,h):null,guided?900:2000);
+ if(nativeQr){try{const codes=await nativeQr.detect(canvas);if(codes.length)return codes.map(x=>x.rawValue);}catch{}}
+ const p=ctx.getImageData(0,0,canvas.width,canvas.height);
+ return [globalThis.jsQR?.(p.data,p.width,p.height,{inversionAttempts:'attemptBoth'})?.data||''];
 }
 const labelPattern='(?:modem[ _-]*mac|mac(?:[ _-]*(?:address|addr|no|번호))?|모뎀[ _-]*맥|맥[ _-]*번호)';
 const exactMac=/^(?:(?:[0-9a-f]{2}[:.\- ]){5}(?:[0-9a-f]{2})|(?:[0-9a-f]{2}[:.\- ]){7}(?:[0-9a-f]{2})|(?:[0-9a-f]{4}\.){2,3}[0-9a-f]{4}|[0-9a-f]{12}|[0-9a-f]{16}|012\d{8})$/i;
@@ -50,20 +60,29 @@ export function openInstall({meter,target,api,onSaved}){
  <strong>모뎀 유형</strong><div class="itypes"><button type="button" data-type="Master" aria-pressed="false">Master</button><button type="button" data-type="Slave" aria-pressed="false">Slave</button></div>
  <label for="i-mac">모뎀 MAC</label><select data-master hidden><option value="">같은 마커의 Master MAC 선택</option><option value="__direct">직접입력</option></select>
  <div class="imac"><input name="mac" id="i-mac" maxlength="100" placeholder="MAC 직접 입력"><button type="button" data-qr>QR 스캔</button></div>
- <div data-qr-pane hidden><p data-qr-state class="inote" role="status"></p><video muted playsinline autoplay hidden></video><button type="button" data-qr-photo>QR 촬영</button> <button type="button" data-qr-album>사진첩</button> <button type="button" data-qr-close>스캔 닫기</button>
- <label>기본 카메라로 읽은 QR 내용 붙여넣기<input data-qr-paste maxlength="4096" autocomplete="off"></label><button type="button" data-qr-apply>MAC 가져오기</button></div><input type="file" accept="image/*" capture="environment" data-qr-file hidden><input type="file" accept="image/*" data-qr-gallery hidden>
+ <dialog data-qr-pane class="kdn-qr-screen" aria-labelledby="kdnQrTitle">
+  <div class="kdn-qr-head"><h3 id="kdnQrTitle">모뎀 QR 스캔</h3><button type="button" data-qr-close>닫기</button></div>
+  <div class="kdn-qr-stage" data-qr-stage><video muted playsinline autoplay></video><div class="kdn-qr-guide" aria-hidden="true"></div></div>
+  <p data-qr-state role="status" aria-live="polite"></p>
+  <div class="kdn-qr-actions"><button type="button" data-qr-photo>QR 촬영</button><button type="button" data-qr-album>사진첩</button></div>
+  <details><summary>QR 내용 직접 붙여넣기</summary><label>기본 카메라로 읽은 내용<input data-qr-paste maxlength="4096" autocomplete="off"></label><button type="button" data-qr-apply>MAC 가져오기</button></details>
+ <input type="file" accept="image/*" capture="environment" data-qr-file hidden><input type="file" accept="image/*" data-qr-gallery hidden>
+ </dialog>
  <div class="iseals">${[1,2,3].map(i=>`<label>봉인번호 ${i}<input name="seal${i}" maxlength="100"></label>`).join('')}</div>
  ${select('계기 타입','meterType')}${select('모뎀 통신사','carrier')}${select('모뎀 제조사','manufacturer')}
  <label>비고1<input name="remark1" maxlength="240"></label><label>비고2<input name="remark2" maxlength="240"></label>
  <p class="inote">저장하면 해당 계기가 모뎀설치로 완료 처리됩니다. 빈 항목은 엑셀에서도 빈칸으로 표시됩니다.</p></main>
  <footer><output role="status"></output><div><button type="button" data-close>취소</button><button class="isave" type="submit">저장 및 작업완료</button></div></footer></form>`;
  document.body.append(d);
- const q=s=>d.querySelector(s),msg=q('output'),form=q('form'),master=q('[data-master]'),mac=q('[name=mac]'),video=q('video'),imgs=new Map();
+ const q=s=>d.querySelector(s),msg=q('output'),form=q('form'),master=q('[data-master]'),mac=q('[name=mac]'),video=q('video'),qrPane=q('[data-qr-pane]'),qrStage=q('[data-qr-stage]'),qrCanvas=document.createElement('canvas'),imgs=new Map();
  let slot=0, type='',stream=null,scanSeq=0,timer,choosing=false,busy=false,requestId=crypto.randomUUID();
  const changed=()=>{if(!busy)requestId=crypto.randomUUID();}; form.addEventListener('input',changed);
- function stopQr(){scanSeq++;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;q('[data-qr-pane]').hidden=true;}
+ function stopCamera(){scanSeq++;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;qrStage.hidden=true;}
+ function stopQr(){stopCamera();if(qrPane.open)qrPane.close();}
  function close(){if(busy||choosing)return;stopQr();for(const p of imgs.values())URL.revokeObjectURL(p.url);d.close();d.remove();}
- d.addEventListener('cancel',e=>{e.preventDefault();close();});d.querySelectorAll('[data-close]').forEach(b=>b.onclick=close);
+ d.addEventListener('cancel',e=>{if(e.target===d){e.preventDefault();close();}});
+ qrPane.addEventListener('cancel',e=>{e.preventDefault();stopQr();});
+ d.querySelectorAll('[data-close]').forEach(b=>b.onclick=close);
  function draw(i){const b=q('[data-slot="'+i+'"]'),p=imgs.get(i);b.innerHTML=p?`<img src="${p.url}" alt=""><b>${names[i-1]}</b>`:`<span>＋</span><b>${names[i-1]}</b>`;}
  d.querySelectorAll('[data-slot]').forEach(b=>b.onclick=()=>{slot=+b.dataset.slot;q('.islot-menu').hidden=false;q('[data-slot-title]').textContent=names[slot-1];q('[data-remove]').hidden=!imgs.has(slot);});
  q('[data-camera]').onclick=()=>q('[data-capture]').click();q('[data-gallery]').onclick=()=>q('[data-album]').click();
@@ -94,32 +113,37 @@ export function openInstall({meter,target,api,onSaved}){
   master.value=type==='Slave'?'__direct':'';mac.disabled=false;mac.value=macs[0];changed();stopQr();msg.textContent='MAC을 입력했습니다.';return true;
  }
  q('[data-qr-close]').onclick=stopQr;
- q('[data-qr-photo]').onclick=()=>q('[data-qr-file]').click();
- q('[data-qr-album]').onclick=()=>q('[data-qr-gallery]').click();
+ q('[data-qr-photo]').onclick=()=>{stopCamera();q('[data-qr-file]').click();qrMsg.textContent='스티커 전체를 촬영해 주세요.';};
+ q('[data-qr-album]').onclick=()=>{stopCamera();q('[data-qr-gallery]').click();qrMsg.textContent='QR이 선명한 사진을 선택해 주세요.';};
+ q('[data-qr-paste]').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();q('[data-qr-apply]').click();}};
  q('[data-qr-apply]').onclick=()=>{if(!scanValue([q('[data-qr-paste]').value]))qrMsg.textContent='내용에서 MAC 하나를 찾지 못했습니다. 확인한 MAC만 위 입력칸에 직접 입력할 수 있어요.';};
  for(const sel of ['[data-qr-file]','[data-qr-gallery]'])q(sel).onchange=async e=>{
   const seq=scanSeq,file=e.currentTarget.files[0];e.currentTarget.value='';if(!file)return;
   const url=URL.createObjectURL(file);
-  try{const img=new Image();img.src=url;await img.decode();const values=await decode(img);if(seq!==scanSeq)return;
+  try{const img=new Image();img.src=url;await img.decode();const values=await decode(img,qrCanvas);if(seq!==scanSeq)return;
    if(!scanValue(values))qrMsg.textContent=values.some(Boolean)?'QR은 읽었지만 MAC 형식을 확인할 수 없습니다. 기본 카메라로 읽은 내용을 붙여넣거나 MAC을 직접 입력하세요.':'사진에서 QR을 읽지 못했습니다. 스티커 전체를 선명하게 찍어 주세요.';
   }catch{if(seq===scanSeq)qrMsg.textContent='사진을 읽지 못했습니다. 다시 촬영하거나 다른 사진을 골라 주세요.';}finally{URL.revokeObjectURL(url);}
  };
  q('[data-qr]').onclick=async()=>{
-  stopQr();q('[data-qr-pane]').hidden=false;qrMsg.textContent='카메라를 여는 중…';const seq=scanSeq;
+  if(qrPane.open)return;
+  stopCamera();qrPane.showModal();qrMsg.textContent='후면 카메라를 여는 중…';const seq=scanSeq;
+  if(!navigator.mediaDevices?.getUserMedia){q('[data-qr-photo]').click();return;}
   try{
    const v=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
    if(seq!==scanSeq||!d.isConnected){v.getTracks().forEach(t=>t.stop());return;}
-   stream=v;video.hidden=false;video.srcObject=v;await video.play();if(seq!==scanSeq)return;
-   qrMsg.textContent='스티커 전체가 보이도록 비추고 초점이 맞을 때까지 잠시 기다리세요.';
+   stream=v;qrStage.hidden=false;video.srcObject=v;await video.play();if(seq!==scanSeq)return;
+   qrMsg.textContent='QR 하나를 네모 안에 맞춰 주세요. 인식되면 MAC이 자동 입력됩니다.';
+   const started=Date.now();let unknown=false;
    async function tick(){
     if(seq!==scanSeq)return;
-    try{const values=await decode(video);if(seq!==scanSeq)return;if(scanValue(values))return;
-     if(values.some(Boolean))qrMsg.textContent='QR은 읽었지만 MAC 형식을 확인할 수 없습니다. 기본 카메라로 읽은 내용을 붙여넣거나 MAC을 직접 입력하세요.';
+    try{const values=await decode(video,qrCanvas,true);if(seq!==scanSeq)return;if(scanValue(values))return;
+     if(values.some(Boolean)&&!unknown){unknown=true;qrMsg.textContent='QR은 읽었지만 MAC 형식이 맞지 않아요. 스티커에 적힌 MAC을 직접 입력할 수 있어요.';}
+     if(!unknown&&Date.now()-started>6500)qrMsg.textContent='초점이 안 맞으면 휴대폰을 조금 멀리해 보세요. QR 촬영으로도 읽을 수 있어요.';
     }catch{}
-    if(seq===scanSeq)timer=setTimeout(tick,350);
+    if(seq===scanSeq)timer=setTimeout(tick,320);
    }
    void tick();
-  }catch{if(seq===scanSeq){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;qrMsg.textContent='카메라를 열 수 없습니다. 브라우저의 카메라 권한을 확인하거나 아래 촬영·사진첩을 이용하세요.';}}
+  }catch{if(seq===scanSeq){stopCamera();qrMsg.textContent='카메라를 열 수 없어요. 카메라 권한을 허용하거나 아래 QR 촬영·사진첩을 이용해 주세요.';}}
  };
  form.onsubmit=async e=>{
   e.preventDefault();if(busy||choosing)return;stopQr();
