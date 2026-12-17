@@ -5,6 +5,7 @@ const REGIONS=["1권역","2권역","3권역","4권역","5권역"];
 const menus=[
  ["map","지도","지도에서 계기를 확인하고 현장 작업을 관리해요.","FIELD MAP","mapc",'<path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zm6-3v15m6-12v15"/>'],
  ["notices","공지사항","담당 파트 작업자에게 로그인 공지를 전달해요.","FIELD NOTICE","uplc",'<path d="M4 10v4h4l9 5V5l-9 5zm4 4 2 5M20 9l2-2m-2 8 2 2"/>'],
+ ["complaints","민원관리","민원을 등록하고 민원개소를 확인해요.","FIELD SUPPORT","histc",'<path d="M4 4h16v12H9l-5 4V4zM8 8h8m-8 4h5"/>'],
  ["history","작업내역 확인","계기번호·계약번호로 작업결과와 작업자를 확인해요.","WORK RECORDS","histc",'<circle cx="10" cy="10" r="6"/><path d="m15 15 6 6M7 10h6m-6 3h3"/>'],
  ["workfiles","엑셀 다운로드","파트별 변경내역을 내려받고 작업 상태를 관리해요.","WORK EXPORT","filec",'<path d="M5 3h10l4 4v14H5zM14 3v5h5m-7 3v6m-3-3 3 3 3-3"/>'],
  ["upload","엑셀업로드","파트별 엑셀을 검사하고 지도 자료를 갱신해요.","MAP DATA","uplc",'<path d="M6 3h8l4 4v5M6 3v17h8M14 3v5h5m-2 13v-7m-3 3 3-3 3 3"/>'],
@@ -359,6 +360,10 @@ export function mount(host,options){
   const h=location.hash.slice(1);if(h==="lp"&&lpAllowed){
  const el=head(lpOwner?"LP 검침자료 업로드":"고압 LP자료 업로드",lpOwner?"공통 또는 고압 자료를 선택하고 해당 엑셀을 업로드하세요.":"고압 파트에서 사용할 검침자료 엑셀을 업로드하세요.");
  const gen=seq;import("./lp-ui.js?v=high-lp-access-v73").then(m=>{if(seq===gen)cleanup=m.upload(el,{scopes:lpOwner?["common","high"]:["high"]});}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
+ }else if(h==="complaints"){
+   const el=head("민원관리","민원등록과 민원개소 확인");
+   const gen=seq;import("./complaints.js?v=77-complaints").then(m=>{if(seq===gen)cleanup=m.mountComplaints(el,{api});})
+    .catch(()=>{if(seq===gen)el.textContent="민원관리 화면을 열지 못했습니다. 새로고침해 주세요.";});
  }else if(h==="notices")notices();else if(h==="history")historyView();else if(h==="workfiles")workFiles();else if(h==="upload")upload();else if(h==="workers")workers();else if(h==="permissions"&&me.owner)permissions();else home();
  }
  window.addEventListener("hashchange",route);route();

@@ -4187,6 +4187,7 @@ function getSafeAreaBounds(branchNames) {
 }
 
 const installTileByRow = new WeakMap();
+let checkingMarkerComplaint=false;
 function mergeLoadedGroup(incoming) {
   if (!incoming?.n || !Array.isArray(incoming.rows) ||
       !isUsableMapCoordinate(incoming.y, incoming.x)) return;
@@ -4246,7 +4247,7 @@ async function loadTiles(files) {
             if (reinforcementTileFailures.delete(file)) showReinforcementTileWarning();
           }
           (Array.isArray(d) ? d : []).forEach(group => {
-            if (requestType === "high_voltage" && Array.isArray(group?.rows))
+            if (Array.isArray(group?.rows))
               for (const row of group.rows) if (row && typeof row === "object") installTileByRow.set(row, resolveDataFile(file));
             mergeLoadedGroup(group);
           });
@@ -4412,12 +4413,29 @@ async function drawMarkers(items, refreshId = refreshGeneration, dataset = loade
         clickable: true,
         zIndex: g.n === selectedMarkerGroupNo ? 10000 : 0
       });
-      kakao.maps.event.addListener(marker, "click", function () {
+      kakao.maps.event.addListener(marker, "click", async function () {
         const current = groupMap.get(groupNo);
-        if (!current || !canAccessGroup(current)) return;
+        if (!current || !canAccessGroup(current) || checkingMarkerComplaint) return;
+        if (window.KDN_CONTEXT?.me?.role === "worker") {
+          checkingMarkerComplaint=true;
+          const part=activeWorkType, session=window.KDN_CONTEXT, dataset=loadedTiles;
+          const files=[...new Set(getInfoRowEntries(current).map(({row})=>installTileByRow.get(row)).filter(Boolean))];
+          closeInfo();
+          try {
+            const {verifyMarkerComplaints}=await import("./complaints.js?v=77-complaints");
+            if(part!==activeWorkType||dataset!==loadedTiles||session?.uid!==window.KDN_CONTEXT?.uid)return;
+            if(!await verifyMarkerComplaints(session.api,{part,group:groupNo,files}))return;
+            if(part!==activeWorkType||dataset!==loadedTiles||session?.uid!==window.KDN_CONTEXT?.uid)return;
+          } catch {
+            alert("민원을 확인할 수 없습니다. 지도를 새로고침한 뒤 다시 시도해 주세요.");
+            return;
+          } finally {checkingMarkerComplaint=false;}
+        }
+        const latest=groupMap.get(groupNo);
+        if(!latest||!canAccessGroup(latest))return;
         selectedMarkerGroupNo = groupNo;
         refreshMarkerSelection();
-        renderInfo(current);
+        renderInfo(latest);
       });
       marker.setMap(map);
       markerMap.set(g.n, marker);

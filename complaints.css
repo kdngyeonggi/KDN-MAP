@@ -1,0 +1,18 @@
+.kdn-complaint-tabs{margin-bottom:12px}
+.kdn-complaint-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+.kdn-complaint-field{display:grid;gap:4px;min-width:0;font-size:14px;font-weight:650}
+.kdn-complaint-field.full{grid-column:1/-1}
+.kdn-complaint-field input,.kdn-complaint-field textarea{box-sizing:border-box;width:100%;min-height:39px;border:1px solid #cbd9cf;border-radius:8px;padding:8px;font:inherit;color:#193b31;background:#fff}
+.kdn-complaint-items{display:grid;gap:8px;margin:8px 0}
+.kdn-complaint-item{padding:11px 12px;border:1px solid #dce5dd;border-radius:9px;background:#fff;overflow-wrap:anywhere}
+.kdn-complaint-item p{margin:6px 0}
+.kdn-complaint-note{white-space:pre-wrap}
+.kdn-complaint-dialog{color:#20392f;background:#fbfaf4;border:1px solid #d4c38c;border-top:6px solid #e6a826;border-radius:14px;width:min(480px,calc(100% - 32px));max-height:84dvh;box-sizing:border-box;padding:16px;font:inherit}
+.kdn-complaint-dialog::backdrop{background:#0e201bc0}
+.kdn-complaint-dialog h2{margin:0 0 6px;font-size:22px}
+.kdn-complaint-dialog p{margin:7px 0}
+.kdn-complaint-alert-list{display:grid;gap:8px;margin:10px 0}
+.kdn-complaint-dialog .actions{display:flex;justify-content:flex-end;gap:8px}
+.kdn-complaint-dialog button{height:40px;padding:0 12px;border:1px solid #cbd9cf;border-radius:8px;background:#fff;color:#20392f;font-weight:700;cursor:pointer}
+.kdn-complaint-dialog button.primary{background:#ffd352;border-color:#e6bb49}
+@media(max-width:520px){.kdn-complaint-fields{grid-template-columns:1fr}}
