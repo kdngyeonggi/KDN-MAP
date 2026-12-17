@@ -3033,6 +3033,7 @@ function infoRowsWithIndividualCopy(label, values, copyLabel) {
         <div style="flex:1;word-break:break-word;">
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <strong>${escapeHtml(meter)}</strong>
+            ${activeWorkType === "high_voltage" && item.canInstall ? `<button type="button" class="kdn-install-trigger" data-install-meter="${item.rowIndex}">어플작성</button><input type="checkbox" disabled ${item.status === "모뎀설치" ? "checked" : ""} aria-label="계기 작업 완료">` : ""}
             ${item.status ? `<span style="font-size:11px;color:#475569;">${renderStatusPickerLabel({ value: item.status, textContent: getStatusOptionLabel(item.status) })}</span>` : ""}
           </div>
           ${apt ? `<div style="font-size:12px;color:#555;">공동주택명: ${escapeHtml(apt)}</div>` : ``}
@@ -3647,6 +3648,7 @@ function renderInfo(group) {
     const indexList = bucket.indices.join(",");
     const meterValues = bucket.rows.map((r, localIdx) => ({
       meter: r.m || "", apt: r.h || "", store: r.i || "", contract: r.c || "",
+      rowIndex: bucket.indices[localIdx], canInstall: !!r.m && installTileByRow.has(r),
       status: getRowStatus(group.n, bucket.indices[localIdx], r)
     }));
 
@@ -3739,6 +3741,25 @@ function renderInfo(group) {
   enhanceStatusPickers(panel);
   panel.querySelectorAll(".kdn-partial-button").forEach(button => {
     button.onclick = () => openPartialStatusPopup(group.n);
+  });
+  panel.querySelectorAll("[data-install-meter]").forEach(button => {
+    button.onclick = async () => {
+      const context=window.KDN_CONTEXT, index=Number(button.dataset.installMeter), row=group.rows?.[index];
+      if(activeWorkType!=="high_voltage" || !canAccessGroup(group) || !canAccessRow(row) || !installTileByRow.has(row) || !context?.api)return;
+      button.disabled=true;
+      try {
+        const {openInstall}=await import("./install-form.js?v=77");
+        if(activeWorkType!=="high_voltage" || currentGroupNo!==group.n || window.KDN_CONTEXT?.uid!==context.uid)return;
+        openInstall({meter:row.m,api:context.api,target:{group:group.n,index,tile:installTileByRow.get(row)},onSaved:()=>{
+          if(activeWorkType!=="high_voltage" || window.KDN_CONTEXT?.uid!==context.uid)return;
+          statusOverrides[getStableRowKey(group.n,index,row)]="모뎀설치";
+          try{saveOverrides();}catch(error){console.warn("로컬 작업 상태를 저장하지 못했습니다.",error);}
+          if(currentGroupNo===group.n)renderInfo(group);
+          void refresh();
+        }});
+      } catch(error){alert("어플작성 화면을 열지 못했습니다. "+error.message);}
+      finally{button.disabled=false;}
+    };
   });
 }
 
@@ -4088,6 +4109,7 @@ function getSafeAreaBounds(branchNames) {
   return result;
 }
 
+const installTileByRow = new WeakMap();
 function mergeLoadedGroup(incoming) {
   if (!incoming?.n || !Array.isArray(incoming.rows) ||
       !isUsableMapCoordinate(incoming.y, incoming.x)) return;
@@ -4146,7 +4168,11 @@ async function loadTiles(files) {
             }
             if (reinforcementTileFailures.delete(file)) showReinforcementTileWarning();
           }
-          (Array.isArray(d) ? d : []).forEach(mergeLoadedGroup);
+          (Array.isArray(d) ? d : []).forEach(group => {
+            if (requestType === "high_voltage" && Array.isArray(group?.rows))
+              for (const row of group.rows) if (row && typeof row === "object") installTileByRow.set(row, resolveDataFile(file));
+            mergeLoadedGroup(group);
+          });
           requestLoaded.set(file, true);
         })
         .finally(() => {

@@ -276,22 +276,22 @@ export function mount(host,options){
  }
  function permissions(){
   const gen=++seq,el=head("권한관리","관리자를 이름으로 추가하고, 관리할 파트와 사용할 도구를 지정합니다.");
-  let admins=[],people=[],regions=new Set(),caps=new Set(),busy=false;const labels={upload:"엑셀업로드",workers:"작업자관리",reset:"Firebase 초기화"};
-  el.innerHTML='<div class="panes"><section class="panel"><div class="tinylabel">01 / ADMINISTRATORS</div><div class="titleline spread"><h3>관리자 명단 <span id="atotal" class="badge"></span></h3>'+btn("＋ 관리자 추가","addAdmin")+'</div>'+input("findAdmin","이름 검색",'type="search" placeholder="관리자 찾기"')+'<ul class="worklist"></ul></section><section class="panel"><div class="tinylabel">02 / PERMISSIONS</div><h3>관리자 권한 설정</h3>'+input("adminName","관리자 이름",'maxlength="45" placeholder="목록에서 선택하거나 이름 입력"')+'<p class="mini" id="astate"></p><label class="field">담당 파트 · 여러 개 선택 가능</label><div class="chips" id="aparts"></div><label class="field">추가 관리 기능</label><div class="chips" id="acaps"></div><p class="mini">Firebase 초기화를 허용하면 위에서 선택한 담당 파트의 작업 상태 변경값과 마커 메모를 함께 삭제할 수 있습니다. 이전 작업 로그는 유지됩니다. 권한관리는 김우진 전용입니다.</p><hr class="line"><div class="actions">'+btn("관리자 권한 저장","saveAdmin","primary")+btn("관리자 권한 회수","revokeAdmin","danger")+'</div><div class="notice" role="status"></div></section></div>';
+  let admins=[],people=[],regions=new Set(),caps=new Set(),busy=false;const labels={upload:"엑셀업로드",workers:"작업자관리",reset:"당월 전체기록 삭제"};
+  el.innerHTML='<div class="panes"><section class="panel"><div class="tinylabel">01 / ADMINISTRATORS</div><div class="titleline spread"><h3>관리자 명단 <span id="atotal" class="badge"></span></h3>'+btn("＋ 관리자 추가","addAdmin")+'</div>'+input("findAdmin","이름 검색",'type="search" placeholder="관리자 찾기"')+'<ul class="worklist"></ul></section><section class="panel"><div class="tinylabel">02 / PERMISSIONS</div><h3>관리자 권한 설정</h3>'+input("adminName","관리자 이름",'maxlength="45" placeholder="목록에서 선택하거나 이름 입력"')+'<p class="mini" id="astate"></p><label class="field">담당 파트 · 여러 개 선택 가능</label><div class="chips" id="aparts"></div><label class="field">추가 관리 기능</label><div class="chips" id="acaps"></div><p class="mini">삭제 권한을 허용하면 담당 파트의 일별 엑셀내역과 월별 전체기록을 삭제할 수 있습니다. 고압은 사진 삭제도 가능합니다. 권한관리는 김우진 전용입니다.</p><hr class="line"><div class="actions">'+btn("관리자 권한 저장","saveAdmin","primary")+btn("관리자 권한 회수","revokeAdmin","danger")+'</div><div class="notice" role="status"></div></section></div>';
   const field=el.querySelector("#adminName"),q=el.querySelector("#findAdmin"),msg=el.querySelector(".notice");
   const selected=()=>admins.find(r=>r.name===field.value.trim());
   function render(){
    const rr=selected(),immutable=field.value.trim()==="김우진",disabled=!connected||busy||immutable;
    el.querySelector("#atotal").textContent=admins.length;const list=el.querySelector(".worklist");list.replaceChildren();
    for(const r of admins.filter(x=>x.name.includes(q.value.trim()))){const li=document.createElement("li"),b=document.createElement("button");b.setAttribute("aria-pressed",String(r===rr));b.innerHTML='<span><b>'+esc(r.name)+'</b><br><small>'+esc(r.parts.map(p=>PARTS[p]).join(" · "))+'</small></span><span class="tag">'+(r.name==="김우진"?"총괄":r.pending?"연결 대기":"관리자")+'</span>';b.onclick=()=>{field.value=r.name;select();};li.append(b);list.append(li);}
-   el.querySelector("#astate").textContent=immutable?"전체 권한 고정":rr?.pending?"계정 연결 대기 · 로그인 계정을 등록한 뒤 저장하세요.":rr?(rr.caps?.includes("reset")?"등록된 관리자 · Firebase 초기화 허용":"등록된 관리자 · Firebase 초기화 미허용"):"새 관리자를 명단에 추가합니다.";
+   el.querySelector("#astate").textContent=immutable?"전체 권한 고정":rr?.pending?"계정 연결 대기 · 로그인 계정을 등록한 뒤 저장하세요.":rr?(rr.caps?.includes("reset")?"등록된 관리자 · 당월 전체기록 삭제 허용":"등록된 관리자 · 당월 전체기록 삭제 미허용"):"새 관리자를 명단에 추가합니다.";
    for(const [id,all,set] of [["aparts",PARTS,regions],["acaps",labels,caps]]){const box=el.querySelector("#"+id);box.replaceChildren();for(const [k,l] of Object.entries(all)){const b=document.createElement("button");b.type="button";b.textContent=l;b.setAttribute("aria-pressed",String(immutable||set.has(k)));b.disabled=disabled;b.onclick=()=>{set.has(k)?set.delete(k):set.add(k);render();};box.append(b);}}
    el.querySelector("[data-act=saveAdmin]").disabled=disabled||!field.value.trim()||!regions.size;el.querySelector("[data-act=revokeAdmin]").disabled=disabled||!rr;
   }
   function select(){const r=selected();regions=new Set(r?.parts||[]);caps=new Set(r?.caps||[]);render();}
   async function load(){const result=connected?await Promise.all([api("/api/admins"),api("/api/workers")]):[{admins:options.baselineAdmins||[]},{workers:options.baseline}];if(gen!==seq)return;admins=result[0].admins;people=result[1].workers;select();}
   async function save(actionType){if(busy||!connected)return;const n=field.value.trim(),r=selected()||people.find(x=>x.name===n);const grant=actionType==="grant";
-   const change=grant&&caps.has("reset")?"\\nFirebase 초기화 허용: "+[...regions].map(k=>PARTS[k]).join(", "):r?.caps?.includes("reset")?"\\nFirebase 초기화 권한을 회수합니다.":"";
+   const change=grant&&caps.has("reset")?"\\n당월 전체기록 삭제 허용: "+[...regions].map(k=>PARTS[k]).join(", "):r?.caps?.includes("reset")?"\\n당월 전체기록 삭제 권한을 회수합니다.":"";
    if(!window.confirm(n+" · "+(grant?"담당 파트: "+[...regions].map(k=>PARTS[k]).join(", "):"관리자 권한 회수")+change+"\\n저장할까요?"))return;
    try{busy=true;render();const ver=r?.version??(await api("/api/person?name="+encodeURIComponent(n))).version;const out=await api("/api/admins",{method:"POST",body:{name:n,parts:[...regions],caps:[...caps],action:actionType,version:ver}});await load();notice(msg,n+(out.pending?" · 명단에 추가했습니다. 로그인 계정 등록 후 다시 저장해 연결하세요.":" · 변경되었습니다."));}catch(e){notice(msg,e.message,true);try{await load();}catch{}}finally{busy=false;render();}}
   action(el,"addAdmin",()=>{field.value="";select();field.focus();notice(msg,"추가할 관리자 이름과 담당 파트를 선택하세요.");}).disabled=!connected;
@@ -341,68 +341,16 @@ export function mount(host,options){
   };
  }
  function workFiles(part=me.parts[0]){
-  const el=head("엑셀 다운로드","선택한 파트의 전체 상태변경 내역을 엑셀로 내려받습니다.");
-  const allowed=has("reset"),ac=new AbortController();let busy=false,service,stopCounts;
-  cleanup=()=>{ac.abort();stopCounts?.();service?.clear();window.removeEventListener("beforeunload",beforeLeave);};
-  function beforeLeave(e){if(resetLock){e.preventDefault();e.returnValue="";}}
-  el.innerHTML='<section class="panel"><h3>대상 파트</h3>'+partButtons(part)+'</section><div class="panes"><section class="panel"><div class="tinylabel">01 / EXPORT</div><h3>작업내역 엑셀</h3>'+
-   '<p class="mini">상태가 변경된 모든 계기의 마지막 작업결과와 현재 마커 메모를 함께 내려받습니다.</p>'+
-   btn("엑셀 다운로드","downloadWork","primary wide")+'<div id="downloadNotice" class="notice" role="status"></div></section>'+
-   (allowed?'<section class="panel reset-card"><div class="tinylabel">02 / RESET</div><h3>Firebase 초기화</h3><p>대상 파트: <b>'+esc(PARTS[part])+'</b></p><p class="mini">선택한 파트의 작업 상태 변경값과 마커 메모를 함께 삭제합니다. 지도 상태는 최신 엑셀 기준으로 돌아가며 이전 작업 로그는 유지됩니다.</p>'+
-    '<div aria-label="현재 마커 변경현황" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0">'+
-    [["모뎀설치","#247445"],["작업불가","#86603e"],["재방문","#167a80"]].map(([name,color])=>
-      '<div style="background:#f4f7f6;border-radius:10px;padding:12px 6px;text-align:center"><span style="font-size:13px">'+name+'</span><strong data-count="'+name+'" style="display:block;font-size:24px;color:'+color+'">—</strong><span style="font-size:12px">건</span></div>').join("")+
-    '</div><div id="countsNotice" class="mini" role="status">실시간 현황을 연결하는 중…</div>'+
-    btn(PARTS[part]+" 작업 상태·메모 초기화","resetPart","danger wide")+'<div id="resetNotice" class="notice" role="status"></div></section>':"")+'</div>';
-  bindParts(el,p=>{if(!busy){cleanup();workFiles(p);}});
-  const setBusy=v=>{busy=v;el.querySelectorAll("button,select").forEach(n=>n.disabled=v);};
-  if(allowed)void(async()=>{
-   const msg=el.querySelector("#countsNotice");
-   const unknown=()=>el.querySelectorAll("[data-count]").forEach(n=>n.textContent="—");
-   try{
-    service=await options.records();if(ac.signal.aborted)return;
-    stopCounts=await service.watchCounts(part,{signal:ac.signal,
-      progress:t=>{msg.textContent=t;},
-      onData:counts=>{
-        if(ac.signal.aborted)return;
-        for(const n of el.querySelectorAll("[data-count]"))n.textContent=num(counts[n.dataset.count]);
-        msg.textContent="실시간 연결됨 · 마커 기준";
-      },
-      onError:()=>{
-        if(ac.signal.aborted)return;unknown();
-        msg.textContent="실시간 연결을 확인할 수 없습니다. 페이지를 다시 열어 주세요.";
-      }
-    });
-    if(ac.signal.aborted)stopCounts();
-   }catch(e){if(!ac.signal.aborted){unknown();msg.textContent="현황을 불러오지 못했습니다. "+e.message;}}
-  })();
-  action(el,"downloadWork",async()=>{
-   if(busy)return;const msg=el.querySelector("#downloadNotice");
-   setBusy(true);notice(msg,"작업내역 확인 중…");
-   try{service=await options.records();if(ac.signal.aborted)return;
-    const f=await service.download(part,{signal:ac.signal,progress:t=>notice(msg,t)});if(ac.signal.aborted)return;
-    if(!f.count){notice(msg,"이 파트에 저장된 상태변경 내역이 없습니다.");return;}
-    const url=URL.createObjectURL(f.blob),a=document.createElement("a");
-    try{a.href=url;a.download=f.name;document.body.append(a);a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
-    notice(msg,num(f.count)+"건 다운로드 요청 완료"+(f.orphan?" · 현재 지도에 없는 "+num(f.orphan)+"건은 비고에 표시했습니다.":"."));
-   }catch(e){if(!ac.signal.aborted)notice(msg,"다운로드 실패: "+e.message,true);}finally{if(!ac.signal.aborted)setBusy(false);}
-  });
-  action(el,"resetPart",async()=>{
-   if(!allowed||busy||resetLock)return;
-   const label=PARTS[part],msg=el.querySelector("#resetNotice");
-   if(!confirm(label+" 파트의 작업 상태 변경값과 마커 메모를 함께 삭제할까요?\n이전 작업 로그와 다른 파트의 자료는 유지됩니다."))return;
-   if(!confirm("정말로 "+label+" 파트의 작업 상태 변경값과 마커 메모를 삭제할까요? 삭제한 메모는 복구할 수 없습니다."))return;
-   resetLock=true;setBusy(true);host.querySelectorAll('[data-act="back"],[data-act="exit"]').forEach(b=>b.disabled=true);
-   window.addEventListener("beforeunload",beforeLeave);notice(msg,"초기화 대상 확인 중…");
-   try{service=await options.records();if(ac.signal.aborted)return;
-    const r=await service.reset(part,{scope:"status-and-memos-v2",signal:ac.signal,progress:t=>notice(msg,t)});if(ac.signal.aborted)return;
-    if(r?.scope!=="status-and-memos-v2")throw Error("처리 결과를 확인할 수 없습니다. 웹 파일과 관리 함수의 버전을 확인하세요.");
-    notice(msg,label+" 초기화 완료 · 작업 상태 "+num(r.statuses)+"건 · 마커 메모 "+num(r.memos)+"건 삭제"+(r.newer?" · 초기화 시작 후 변경된 기록 "+num(r.newer)+"건 유지":""));
-   }catch(e){if(!ac.signal.aborted)notice(msg,e.message,true);}
-   finally{resetLock=false;window.removeEventListener("beforeunload",beforeLeave);if(!ac.signal.aborted){setBusy(false);host.querySelectorAll('[data-act="back"],[data-act="exit"]').forEach(b=>b.disabled=false);}}
-  });
+  const el=head("엑셀 다운로드","파트와 작업일을 선택해 기록을 내려받습니다."), gen=seq;
+  el.textContent="날짜별 작업내역 화면을 불러오는 중…";
+  import("./work-archive.js?v=77").then(m=>{
+   if(gen!==seq)return;
+   const lock=value=>{resetLock=value;host.querySelectorAll('[data-act="back"],[data-act="exit"]').forEach(b=>b.disabled=value);};
+   cleanup=m.mountWorkArchive(el,{part,label:PARTS[part],partNav:partButtons(part),
+     bindParts:cb=>bindParts(el,cb),onPart:p=>{cleanup();workFiles(p);},api,canDelete:has("reset"),records:options.records,lock});
+  }).catch(e=>{if(gen===seq)el.textContent="작업내역 화면을 열지 못했습니다. "+e.message;});
  }
-
+ 
  function route(){
   if(host.querySelector('[data-lp-busy="yes"]')){if(location.hash!=="#lp")history.replaceState(null,"","#lp");return;}
   if(resetLock){if(location.hash!=="#workfiles")history.replaceState(null,"","#workfiles");return;}

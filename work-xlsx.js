@@ -11,15 +11,21 @@ function workExcelXmlText(value) {
     .replaceAll("\r", "&#13;");
 }
 
-export function createWorkExportWorkbook(rows) {
+function columnName(index) {
+  let out = "";
+  for(let n=index+1;n>0;n=Math.floor((n-1)/26))out=String.fromCharCode(65+(n-1)%26)+out;
+  return out;
+}
+export function createWorkExportWorkbook(rows, extraHeaders = []) {
   if (rows.length > 1048575) throw new Error("전체 변경내역이 엑셀 한 시트의 최대 데이터 행 수(1,048,575개)를 초과했습니다.");
-  const header = ["파트", "계약번호", "계기번호", "기존상태", "작업결과", "작업자", "작업일자(한국시간)", "메모", "지번주소", "비고"];
+  const header = ["파트", "계약번호", "계기번호", "기존상태", "작업결과", "작업자", "작업일자(한국시간)", "메모", "지번주소", "비고", ...extraHeaders];
+  const last = columnName(header.length-1);
   const xmlStart = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
   const sheetRows = [header, ...rows].map((row, index) => {
-    const cells = row.map((value, col) => `<c r="${String.fromCharCode(65 + col)}${index + 1}" s="${index === 0 ? 1 : 0}" t="inlineStr"><is><t xml:space="preserve">${workExcelXmlText(value)}</t></is></c>`).join("");
+    const cells = row.map((value, col) => `<c r="${columnName(col)}${index + 1}" s="${index === 0 ? 1 : 0}" t="inlineStr"><is><t xml:space="preserve">${workExcelXmlText(value)}</t></is></c>`).join("");
     return `<row r="${index + 1}"${index === 0 ? ' ht="24" customHeight="1"' : ""}>${cells}</row>`;
   }).join("");
-  const sheet = xmlStart + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:J${rows.length + 1}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${[20,24,24,18,18,18,24,55,45,45].map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join("")}</cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A1:J${rows.length+1}"/></worksheet>`;
+  const sheet = xmlStart + `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:${last}${rows.length + 1}"/><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${[20,24,24,18,18,18,24,55,45,45,...extraHeaders.map(()=>23)].map((width,i)=>`<col min="${i+1}" max="${i+1}" width="${width}" customWidth="1"/>`).join("")}</cols><sheetData>${sheetRows}</sheetData><autoFilter ref="A1:${last}${rows.length+1}"/></worksheet>`;
   const files = {
     "[Content_Types].xml": xmlStart + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
     "_rels/.rels": xmlStart + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
@@ -31,7 +37,8 @@ export function createWorkExportWorkbook(rows) {
   return createWorkExcelZip(files);
 }
 
-function createWorkExcelZip(files) {
+export function createWorkExcelZip(files, type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") {
+  if(Object.keys(files).length>65535)throw Error("ZIP에 담을 수 있는 파일 수를 초과했습니다.");
   const encoder = new TextEncoder();
   const table = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -42,7 +49,7 @@ function createWorkExcelZip(files) {
   const parts = [], directory = [];
   let offset = 0, directorySize = 0;
   for (const [filename, xml] of Object.entries(files)) {
-    const name = encoder.encode(filename), data = encoder.encode(xml);
+    const name = encoder.encode(filename), data = xml instanceof Uint8Array ? xml : encoder.encode(xml);
     let crc = 0xffffffff;
     for (const byte of data) crc = table[(crc ^ byte) & 255] ^ (crc >>> 8);
     crc = (crc ^ 0xffffffff) >>> 0;
@@ -62,5 +69,5 @@ function createWorkExcelZip(files) {
   const end = new Uint8Array(22), view = new DataView(end.buffer);
   view.setUint32(0, 0x06054b50, true); view.setUint16(8, directory.length, true); view.setUint16(10, directory.length, true);
   view.setUint32(12, directorySize, true); view.setUint32(16, offset, true);
-  return new Blob([...parts, ...directory, end], {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+  return new Blob([...parts, ...directory, end], {type});
 }

@@ -1,7 +1,7 @@
 import {API_BASE,FIREBASE_CONFIG,MAP_SDK} from "./portal-config.js?v=map-key-v50";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js";
 import {getAuth,onAuthStateChanged,signOut} from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
-import {mount} from "./portal-ui.js?v=low-construction-v76";
+import {mount} from "./portal-ui.js?v=install-archive-v77";
 import {noticeSession,confirmLoginNotices} from "./login-notice.js?v=low-construction-v75";
 const auth=getAuth(initializeApp(FIREBASE_CONFIG)),host=document.querySelector("#portal");
 const idleKey="kdn_last_activity_at_v1",timeout=10800000;let serial=0,uid=null,blocked=false,rechecking=false,stamp="";
@@ -13,7 +13,7 @@ async function api(path,opt={}){
  const user=auth.currentUser;if(!user)throw Error("다시 로그인하세요.");
  const token=await user.getIdToken(), headers={...(opt.headers||{}),Authorization:"Bearer "+token};let body=opt.body;if(body instanceof Blob)headers["Content-Type"]=body.type||"application/octet-stream";
  if(body!=null && !(body instanceof Blob)){headers["Content-Type"]="application/json";body=JSON.stringify(body);}
- const res=await fetch(base+path,{method:opt.method||"GET",headers,body,cache:"no-store",referrerPolicy:"no-referrer",redirect:"error"});
+ const res=await fetch(base+path,{method:opt.method||"GET",headers,body,signal:opt.signal,cache:"no-store",referrerPolicy:"no-referrer",redirect:"error"});
  if(!res.ok){const j=await res.json().catch(()=>({}));if(j.error==="KDN MAP 사용이 제한된 계정입니다")void logout(true);throw Error(j.error||"Firebase 관리 기능을 연결할 수 없습니다. 배포 상태를 확인하세요.");}
  return opt.blob ? res.blob() : res.json();
 }
@@ -39,11 +39,11 @@ onAuthStateChanged(auth,async user=>{
    const {notices,...profile}=await api(session.checked()?"/api/me":"/api/me?notices=1");
    const ctx={me:profile,roster:null};if(n!==serial)return;
    const me=ctx.me;if(me.blocked){await logout(true);return;}if(!me.parts?.length)throw Error("아직 배정된 파트가 없습니다. 관리자에게 문의하세요.");
-   window.KDN_CONTEXT={...ctx,uid:user.uid};stamp=JSON.stringify(me);
+   window.KDN_CONTEXT={...ctx,uid:user.uid,api};stamp=JSON.stringify(me);
    if(me.role==="admin" && new URLSearchParams(location.search).get("view")!=="map"){
      let recordsPromise;
      const active=()=>auth.currentUser?.uid===user.uid && window.KDN_CONTEXT?.uid===user.uid && !blocked;
-     const records=()=>recordsPromise || (recordsPromise=import("./admin-records.js?v=low-construction-v75").then(mod=>mod.createRecordService({
+     const records=()=>recordsPromise || (recordsPromise=import("./admin-records.js?v=install-archive-v77").then(mod=>mod.createRecordService({
        api,active,authorize:async(part,cap)=>{
          if(!active() || !me.parts.includes(part))throw Error("담당 파트의 관리자만 조회할 수 있습니다.");
          const fresh=await api("/api/me");
@@ -62,7 +62,7 @@ onAuthStateChanged(auth,async user=>{
       window.KDN_CONTEXT.roster=(await api("/api/workers")).workers;
      }
      await mapSdk();if(n!==serial)return;host.hidden=true;document.querySelector("#map").hidden=false;document.body.classList.add("map-screen");
-     await import("./app.js?v=low-construction-v76");
+     await import("./app.js?v=install-archive-v77");
    }
  }catch(e){if(!blocked)fail(e);}
 });

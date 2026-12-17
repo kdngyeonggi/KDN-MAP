@@ -307,5 +307,15 @@ export function createRecordService({authorize,active,api,reader=makeFirebaseRea
     if(opt.signal?.aborted)stop();else opt.signal?.addEventListener("abort",stop,{once:true});
     return stop;
   }
-  return {lookup,listChanges,download,reset,watchCounts,clear:()=>cached.clear()};
+  async function archivedRows(part,records,opt={}){
+    const {check,progress}=start(part,opt);
+    if(!records.some(r=>!r.original||!r.meter))return records;
+    await authorize(part);check();
+    const cat=await catalog(part,opt,check,progress);
+    return records.map(r=>{
+      const c=cat.get(r.key);
+      return c?{...r,meter:r.meter||c.meter,contract:r.contract||c.contract,address:r.address||c.address,original:r.original||c.original}:r;
+    });
+  }
+  return {lookup,listChanges,download,reset,watchCounts,archivedRows,clear:()=>cached.clear()};
 }
