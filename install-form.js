@@ -18,14 +18,27 @@ async function pixels(file){
  }finally{URL.revokeObjectURL(url);}
 }
 const b64=blob=>new Promise((ok,err)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=err;r.readAsDataURL(blob);});
-const decode=(img)=>{const w=img.videoWidth||img.naturalWidth,h=img.videoHeight||img.naturalHeight;if(!w||!h)return '';
- const canvas=document.createElement('canvas'),scale=Math.min(1,1200/Math.max(w,h));canvas.width=Math.round(w*scale);canvas.height=Math.round(h*scale);
+let nativeQr;
+try{if(typeof globalThis.BarcodeDetector==='function')nativeQr=new globalThis.BarcodeDetector({formats:['qr_code']});}catch{}
+const oldDecode=(img)=>{const w=img.videoWidth||img.naturalWidth,h=img.videoHeight||img.naturalHeight;if(!w||!h)return '';
+ const canvas=document.createElement('canvas'),scale=Math.min(1,1600/Math.max(w,h));canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
  const c=canvas.getContext('2d',{willReadFrequently:true});c.drawImage(img,0,0,canvas.width,canvas.height);const p=c.getImageData(0,0,canvas.width,canvas.height);
  return globalThis.jsQR?.(p.data,p.width,p.height,{inversionAttempts:'attemptBoth'})?.data||'';};
+async function decode(img){
+ if(nativeQr){try{const codes=await nativeQr.detect(img);if(codes.length)return codes.map(x=>x.rawValue);}catch{}}
+ return [oldDecode(img)];
+}
+const labelPattern='(?:modem[ _-]*mac|mac(?:[ _-]*(?:address|addr|no|번호))?|모뎀[ _-]*맥|맥[ _-]*번호)';
+const exactMac=/^(?:(?:[0-9a-f]{2}[:.\- ]){5}(?:[0-9a-f]{2})|(?:[0-9a-f]{2}[:.\- ]){7}(?:[0-9a-f]{2})|(?:[0-9a-f]{4}\.){2,3}[0-9a-f]{4}|[0-9a-f]{12}|[0-9a-f]{16}|012\d{8})$/i;
+const macCandidate='(?:[0-9a-f]{2}(?:[:.\\- ][0-9a-f]{2}){7}|[0-9a-f]{2}(?:[:.\\- ][0-9a-f]{2}){5}|[0-9a-f]{4}(?:\\.[0-9a-f]{4}){2,3}|[0-9a-f]{16}|[0-9a-f]{12}|012\\d{8})';
+const explicitMac=new RegExp(`(?:^|[^a-z0-9_])${labelPattern}["']?\\s*[:=]\\s*["']?(${macCandidate})(?=$|[\\s/&#,;)}"'])`,'gi');
+const exact=v=>typeof v==='string'&&exactMac.test(v.trim())?v.trim().replace(/[:.\- ]/g,'').toUpperCase():'';
 export function extractMac(value){
- const v=String(value||'').trim();
- const m=v.match(/(?:^|[^0-9a-f])((?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}|(?:[0-9a-f]{4}\.){2}[0-9a-f]{4}|[0-9a-f]{12})(?![0-9a-f])/i);
- return m?.[1]?.replace(/[:-]|\./g,'').toUpperCase()||'';
+ let v=String(value??'').slice(0,4096).trim().normalize('NFKC');
+ if(/%[0-9a-f]{2}/i.test(v)){try{v=decodeURIComponent(v);}catch{}}
+ const plain=exact(v);if(plain)return plain;
+ const hits=new Set([...v.matchAll(explicitMac)].map(m=>exact(m[1])).filter(Boolean));
+ return hits.size===1?[...hits][0]:'';
 }
 export function openInstall({meter,target,api,onSaved}){
  if(document.querySelector('#kdn-install-dialog'))return;
@@ -37,7 +50,8 @@ export function openInstall({meter,target,api,onSaved}){
  <strong>모뎀 유형</strong><div class="itypes"><button type="button" data-type="Master" aria-pressed="false">Master</button><button type="button" data-type="Slave" aria-pressed="false">Slave</button></div>
  <label for="i-mac">모뎀 MAC</label><select data-master hidden><option value="">같은 마커의 Master MAC 선택</option><option value="__direct">직접입력</option></select>
  <div class="imac"><input name="mac" id="i-mac" maxlength="100" placeholder="MAC 직접 입력"><button type="button" data-qr>QR 스캔</button></div>
- <div data-qr-pane hidden><video muted playsinline></video><button type="button" data-qr-photo>QR 사진에서 읽기</button> <button type="button" data-qr-close>스캔 닫기</button></div><input type="file" accept="image/*" data-qr-file hidden>
+ <div data-qr-pane hidden><p data-qr-state class="inote" role="status"></p><video muted playsinline autoplay hidden></video><button type="button" data-qr-photo>QR 촬영</button> <button type="button" data-qr-album>사진첩</button> <button type="button" data-qr-close>스캔 닫기</button>
+ <label>기본 카메라로 읽은 QR 내용 붙여넣기<input data-qr-paste maxlength="4096" autocomplete="off"></label><button type="button" data-qr-apply>MAC 가져오기</button></div><input type="file" accept="image/*" capture="environment" data-qr-file hidden><input type="file" accept="image/*" data-qr-gallery hidden>
  <div class="iseals">${[1,2,3].map(i=>`<label>봉인번호 ${i}<input name="seal${i}" maxlength="100"></label>`).join('')}</div>
  ${select('계기 타입','meterType')}${select('모뎀 통신사','carrier')}${select('모뎀 제조사','manufacturer')}
  <label>비고1<input name="remark1" maxlength="240"></label><label>비고2<input name="remark2" maxlength="240"></label>
@@ -47,7 +61,7 @@ export function openInstall({meter,target,api,onSaved}){
  const q=s=>d.querySelector(s),msg=q('output'),form=q('form'),master=q('[data-master]'),mac=q('[name=mac]'),video=q('video'),imgs=new Map();
  let slot=0, type='',stream=null,scanSeq=0,timer,choosing=false,busy=false,requestId=crypto.randomUUID();
  const changed=()=>{if(!busy)requestId=crypto.randomUUID();}; form.addEventListener('input',changed);
- function stopQr(){scanSeq++;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;q('[data-qr-pane]').hidden=true;}
+ function stopQr(){scanSeq++;clearTimeout(timer);stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;q('[data-qr-pane]').hidden=true;}
  function close(){if(busy||choosing)return;stopQr();for(const p of imgs.values())URL.revokeObjectURL(p.url);d.close();d.remove();}
  d.addEventListener('cancel',e=>{e.preventDefault();close();});d.querySelectorAll('[data-close]').forEach(b=>b.onclick=close);
  function draw(i){const b=q('[data-slot="'+i+'"]'),p=imgs.get(i);b.innerHTML=p?`<img src="${p.url}" alt=""><b>${names[i-1]}</b>`:`<span>＋</span><b>${names[i-1]}</b>`;}
@@ -73,13 +87,39 @@ export function openInstall({meter,target,api,onSaved}){
   }catch(e){msg.textContent=e.message+' · MAC 직접입력은 가능합니다.';}
  });
  d.querySelectorAll('[data-pick]').forEach(s=>s.onchange=()=>{const input=q('[name="'+s.dataset.pick+'"]');input.hidden=s.value!=='__direct';if(!input.hidden)input.focus();changed();});
- function scanValue(v){const m=extractMac(v);if(!m)return false;master.value=type==='Slave'?'__direct':'';mac.disabled=false;mac.value=m;changed();stopQr();msg.textContent='MAC을 입력했습니다.';return true;}
- q('[data-qr-close]').onclick=stopQr;q('[data-qr-photo]').onclick=()=>q('[data-qr-file]').click();
- q('[data-qr-file]').onchange=async e=>{const file=e.currentTarget.files[0];e.currentTarget.value='';if(!file)return;const url=URL.createObjectURL(file);try{const img=new Image();img.src=url;await img.decode();if(!scanValue(decode(img)))msg.textContent='이 사진에서 MAC QR을 읽지 못했습니다.';}catch{msg.textContent='QR 사진을 읽지 못했습니다.';}finally{URL.revokeObjectURL(url);}};
- q('[data-qr]').onclick=async()=>{stopQr();q('[data-qr-pane]').hidden=false;const seq=scanSeq;
-  try{const v=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});if(seq!==scanSeq||!d.isConnected){v.getTracks().forEach(t=>t.stop());return;}stream=v;video.srcObject=v;await video.play();
-   function tick(){if(seq!==scanSeq)return;try{if(scanValue(decode(video)))return;}catch{}timer=setTimeout(tick,280);}tick();
-  }catch{if(seq===scanSeq)msg.textContent='카메라를 열 수 없습니다. QR 사진을 고르거나 MAC을 직접 입력하세요.';}
+ const qrMsg=q('[data-qr-state]');
+ function scanValue(values){
+  const macs=[...new Set(values.map(extractMac).filter(Boolean))];
+  if(macs.length!==1)return false;
+  master.value=type==='Slave'?'__direct':'';mac.disabled=false;mac.value=macs[0];changed();stopQr();msg.textContent='MAC을 입력했습니다.';return true;
+ }
+ q('[data-qr-close]').onclick=stopQr;
+ q('[data-qr-photo]').onclick=()=>q('[data-qr-file]').click();
+ q('[data-qr-album]').onclick=()=>q('[data-qr-gallery]').click();
+ q('[data-qr-apply]').onclick=()=>{if(!scanValue([q('[data-qr-paste]').value]))qrMsg.textContent='내용에서 MAC 하나를 찾지 못했습니다. 확인한 MAC만 위 입력칸에 직접 입력할 수 있어요.';};
+ for(const sel of ['[data-qr-file]','[data-qr-gallery]'])q(sel).onchange=async e=>{
+  const seq=scanSeq,file=e.currentTarget.files[0];e.currentTarget.value='';if(!file)return;
+  const url=URL.createObjectURL(file);
+  try{const img=new Image();img.src=url;await img.decode();const values=await decode(img);if(seq!==scanSeq)return;
+   if(!scanValue(values))qrMsg.textContent=values.some(Boolean)?'QR은 읽었지만 MAC 형식을 확인할 수 없습니다. 기본 카메라로 읽은 내용을 붙여넣거나 MAC을 직접 입력하세요.':'사진에서 QR을 읽지 못했습니다. 스티커 전체를 선명하게 찍어 주세요.';
+  }catch{if(seq===scanSeq)qrMsg.textContent='사진을 읽지 못했습니다. 다시 촬영하거나 다른 사진을 골라 주세요.';}finally{URL.revokeObjectURL(url);}
+ };
+ q('[data-qr]').onclick=async()=>{
+  stopQr();q('[data-qr-pane]').hidden=false;qrMsg.textContent='카메라를 여는 중…';const seq=scanSeq;
+  try{
+   const v=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});
+   if(seq!==scanSeq||!d.isConnected){v.getTracks().forEach(t=>t.stop());return;}
+   stream=v;video.hidden=false;video.srcObject=v;await video.play();if(seq!==scanSeq)return;
+   qrMsg.textContent='스티커 전체가 보이도록 비추고 초점이 맞을 때까지 잠시 기다리세요.';
+   async function tick(){
+    if(seq!==scanSeq)return;
+    try{const values=await decode(video);if(seq!==scanSeq)return;if(scanValue(values))return;
+     if(values.some(Boolean))qrMsg.textContent='QR은 읽었지만 MAC 형식을 확인할 수 없습니다. 기본 카메라로 읽은 내용을 붙여넣거나 MAC을 직접 입력하세요.';
+    }catch{}
+    if(seq===scanSeq)timer=setTimeout(tick,350);
+   }
+   void tick();
+  }catch{if(seq===scanSeq){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;video.hidden=true;qrMsg.textContent='카메라를 열 수 없습니다. 브라우저의 카메라 권한을 확인하거나 아래 촬영·사진첩을 이용하세요.';}}
  };
  form.onsubmit=async e=>{
   e.preventDefault();if(busy||choosing)return;stopQr();

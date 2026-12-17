@@ -3748,7 +3748,7 @@ function renderInfo(group) {
       if(activeWorkType!=="high_voltage" || !canAccessGroup(group) || !canAccessRow(row) || !installTileByRow.has(row) || !context?.api)return;
       button.disabled=true;
       try {
-        const {openInstall}=await import("./install-form.js?v=77");
+        const {openInstall}=await import("./install-form.js?v=77-qr-fix");
         if(activeWorkType!=="high_voltage" || currentGroupNo!==group.n || window.KDN_CONTEXT?.uid!==context.uid)return;
         openInstall({meter:row.m,api:context.api,target:{group:group.n,index,tile:installTileByRow.get(row)},onSaved:()=>{
           if(activeWorkType!=="high_voltage" || window.KDN_CONTEXT?.uid!==context.uid)return;
