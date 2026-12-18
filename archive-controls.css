@@ -68,3 +68,7 @@
   color: #224d3d;
 }
 .workspace .kdn-archive-panel .kdn-archive-month button:hover:not(:disabled) { background: #f0f5ee; }
+
+.workspace .kdn-archive-panel .kdn-archive-grid button[data-has-records="true"] {
+  border: 2px solid #216044;
+}

@@ -43,7 +43,7 @@ function monthGrid(month,days,selected){
  ["일","월","화","수","목","금","토"].map(d=>'<b class="kdn-weekday">'+d+'</b>').join("")+"<span></span>".repeat(lead)+
  Array.from({length:n},(_,i)=>{
   const date=month+"-"+String(i+1).padStart(2,"0"), data=days?.[date], label=!days?"확인 중":data===true?"있음":data===false||date>dayOf(Date.now())?"없음":"미확인";
-  return '<button type="button" data-date="'+date+'" aria-pressed="'+(date===selected)+'" aria-label="'+date+' '+label+'"><strong>'+(i+1)+'</strong><span class="'+(data===true?"present":"")+'">'+label+'</span></button>';
+  return '<button type="button" data-date="'+date+'" data-has-records="'+(data===true)+'" aria-pressed="'+(date===selected)+'" aria-label="'+date+' '+label+'"><strong>'+(i+1)+'</strong><span class="'+(data===true?"present":"")+'">'+label+'</span></button>';
  }).join("")+"</div>";
 }
 export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,canDelete,records,lock}){
