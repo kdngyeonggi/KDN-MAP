@@ -1,0 +1,70 @@
+/* Archive controls use the portal panel's spacing, borders, and forest green. */
+.workspace .kdn-archive-panel .kdn-archive-control {
+  box-sizing: border-box;
+  min-height: 40px;
+  border: 1px solid #c6d6cb;
+  border-radius: 10px;
+  background: #f0f5ee;
+  color: #244c3b;
+  padding: 8px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 700;
+  text-align: center;
+}
+.workspace .kdn-archive-panel .kdn-archive-control:hover:not(:disabled) {
+  background: #e3eee4;
+  border-color: #9bb6a4;
+}
+.workspace .kdn-archive-panel .kdn-archive-control[aria-pressed="true"] {
+  background: #224d3d;
+  border-color: #224d3d;
+  color: white;
+}
+.kdn-archive-panel .kdn-archive-heading h3,
+.kdn-archive-panel .kdn-archive-countbar h4 { margin: 0; }
+.kdn-archive-panel .kdn-archive-daybar,
+.kdn-archive-panel .kdn-archive-month-check,
+.kdn-archive-panel .kdn-archive-countbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+}
+.kdn-archive-panel .kdn-archive-daybar {
+  background: #f4f6f0;
+  border: 1px solid #e2e8dc;
+  border-radius: 12px;
+  padding: 8px 10px;
+  margin: 0 0 12px;
+}
+.kdn-archive-panel .kdn-archive-daybar p { font-size: 13px; font-weight: 650; }
+.kdn-archive-panel .kdn-archive-month-check {
+  justify-content: flex-start;
+  border-top: 1px solid var(--kline, #dbe3d8);
+  padding-top: 10px;
+  margin: 14px 0 9px;
+}
+.kdn-archive-panel .kdn-archive-count {
+  padding-top: 12px;
+}
+.kdn-archive-panel .kdn-archive-countbar { margin-bottom: 9px; width: 100%; }
+.kdn-archive-panel .kdn-archive-count .mini { margin-top: 7px; }
+.kdn-archive-panel .kdn-archive-reset { margin-top: 13px; }
+.workspace .kdn-archive-panel #kdnArchiveActions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.workspace .kdn-archive-panel .kdn-archive-button { min-height: 42px; }
+.workspace .kdn-archive-panel .kdn-archive-reset .kdn-archive-button { width: auto; margin-top: 0; }
+.workspace .kdn-archive-panel .kdn-archive-month button {
+  min-width: 36px;
+  min-height: 36px;
+  border: 1px solid #cdd8cc;
+  border-radius: 10px;
+  background: #fff;
+  color: #224d3d;
+}
+.workspace .kdn-archive-panel .kdn-archive-month button:hover:not(:disabled) { background: #f0f5ee; }

@@ -54,9 +54,9 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
  const route=(p,values)=>"/api/records/"+p+"?"+new URLSearchParams({part,...values});
  const post=(p,body)=>api("/api/records/"+p,{method:"POST",body:{part,...body},signal});
  el.innerHTML='<section class="panel"><h3>대상 파트</h3>'+partNav+'</section>'+
-  '<div class="panes"><section class="panel"><div class="tinylabel">01 / ARCHIVE</div><div id="kdnArchiveDates"></div></section>'+
-  '<section class="panel"><div class="tinylabel">02 / DOWNLOAD</div><h3>선택 일자 작업내역</h3><p id="kdnArchiveDay"></p><div id="kdnArchiveActions"></div><p id="kdnArchiveMsg" class="notice" role="status"></p>'+
-  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">버튼을 눌렀을 때만 실시간 현황을 조회합니다.</p><button type="button" data-action="watchCounts" class="secondary">실시간 현황 보기</button><button type="button" data-action="resetMap" class="secondary">지도만 초기화</button><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
+  '<div class="panes"><section class="panel kdn-archive-panel"><div class="tinylabel">01 / ARCHIVE</div><div id="kdnArchiveDates"></div></section>'+
+  '<section class="panel kdn-archive-panel"><div class="tinylabel">02 / DOWNLOAD</div><h3>선택 일자 작업내역</h3><div class="kdn-archive-daybar"><p id="kdnArchiveDay"></p><button type="button" data-action="reloadDay" class="sub kdn-archive-control">선택일 내역 확인</button></div><div id="kdnArchiveActions"></div><p id="kdnArchiveMsg" class="notice" role="status"></p>'+
+  (canDelete?'<div class="kdn-archive-count"><div class="kdn-archive-countbar"><h4>실시간 마커 변경현황</h4><button type="button" data-action="watchCounts" class="sub kdn-archive-control" aria-pressed="false">실시간 현황 보기</button></div><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">버튼을 눌렀을 때만 실시간 현황을 조회합니다.</p><div class="kdn-archive-reset"><button type="button" data-action="resetMap" class="danger kdn-archive-button">지도만 초기화</button></div><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
   '</section></div>';
  const $=q=>el.querySelector(q);
  const msg=(text,error=false)=>{if(signal.aborted)return;const node=$("#kdnArchiveMsg");node.className="notice"+(error?" err":"");node.textContent=text;};
@@ -64,18 +64,18 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
  function paint(){
   if(signal.aborted)return;
   $("#kdnArchiveDates").innerHTML='<div class="kdn-archive-heading"><h3>'+"작업 기록 달력"+'</h3>'+
-   (canDelete?'<button type="button" id="kdnMonthDelete" class="danger">당월 전체기록 삭제</button>':"")+'</div>'+
+   (canDelete?'<button type="button" id="kdnMonthDelete" class="danger kdn-archive-button">당월 전체기록 삭제</button>':"")+'</div>'+
    '<div class="kdn-archive-month"><button type="button" data-month="-1" aria-label="이전 달">‹</button><b>'+month+'</b><button type="button" data-month="1" aria-label="다음 달">›</button></div>'+monthGrid(month,days,date)+(calendarError?'<p class="notice err">'+esc(calendarError)+'</p>':"")+
-   (days&&!prepared&&month+"-01"<dayOf(Date.now())?'<button type="button" data-action="prepareMonth" class="secondary">기존 기록 표시 준비</button><p class="mini">이전 날짜의 기록을 한 번 읽어 있음/없음을 채웁니다.</p>':"")+
+   (days&&!prepared&&month+"-01"<dayOf(Date.now())?'<div class="kdn-archive-month-check"><button type="button" data-action="prepareMonth" class="sub kdn-archive-control">당월 작업이력 확인</button><p class="mini">선택한 달의 이전 날짜에 기록이 있는지 확인합니다.</p></div>':"")+
    '<p class="mini">한국시간 기준'+(canDelete?" · 전체기록 삭제 대상: "+month:"")+'</p>';
   const total=daily?.filter(r=>!r.photoOnly).length, photos=daily?.reduce((n,r)=>n+(r.slots?.length||0),0);
   $("#kdnArchiveDay").textContent=date+(daily?' · 작업내역 '+num(total)+'건'+(high?' · 사진 '+num(photos)+'장':''):days?.[date]===true?' · 저장된 내역 있음':days?.[date]===false?' · 저장된 내역 없음':'');
-  $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary">엑셀 다운로드</button>'+
-   (canDelete?'<button type="button" data-action="deleteExcel" class="danger" '+(!total?"disabled":"")+'>엑셀내역 삭제</button>':"")+
-   (high?'<button type="button" data-action="zip" class="secondary">사진 다운로드</button>'+
-   (canDelete?'<button type="button" data-action="deletePhotos" class="danger" '+(!photos?"disabled":"")+'>사진내역 삭제</button>':""):"");
-  $("#kdnArchiveActions").insertAdjacentHTML("beforeend",'<button type="button" data-action="reloadDay" class="secondary">선택일 내역 확인</button>');
-  el.querySelectorAll("[data-part]").forEach(b=>b.disabled=busy);
+  $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary kdn-archive-button">엑셀 다운로드</button>'+
+   (canDelete?'<button type="button" data-action="deleteExcel" class="danger kdn-archive-button" '+(!total?"disabled":"")+'>엑셀내역 삭제</button>':"")+
+   (high?'<button type="button" data-action="zip" class="sub kdn-archive-button">사진 다운로드</button>'+
+   (canDelete?'<button type="button" data-action="deletePhotos" class="danger kdn-archive-button" '+(!photos?"disabled":"")+'>사진내역 삭제</button>':""):"");
+
+  el.querySelectorAll("[data-part], [data-action=reloadDay], [data-action=watchCounts]").forEach(b=>b.disabled=busy);
   if(canDelete)$("[data-action=resetMap]").disabled=busy;
   if(busy)el.querySelectorAll("button,input,select").forEach(b=>b.disabled=true);
  }
@@ -198,9 +198,9 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   else if(target.dataset.date)changeDate(target.dataset.date);
   else if(target.id==="kdnMonthDelete"&&canDelete)deleteRecords(true);
   else if(target.dataset.action==="prepareMonth")void withBusy(async()=>{
-   msg("기존 기록 표시를 준비하는 중…");
+   msg("당월 작업이력을 확인하는 중…");
    const result=await post("month/prepare",{month});acceptMonth(month,result);paint();
-   msg("기존 기록 표시를 채웠습니다.");
+   msg("당월 작업이력을 확인했습니다.");
   });
   else if(target.dataset.action==="watchCounts"&&canDelete)void toggleCounts();
   else if(target.dataset.action==="reloadDay")void refresh(false,false,true);
@@ -216,11 +216,11 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   const control=$("[data-action=watchCounts]"), info=$("#kdnArchiveCountMsg");
   if(countsScope){
    countsScope.abort();countsScope=null;stopCounts?.();stopCounts=null;
-   control.textContent="실시간 현황 보기";info.textContent="실시간 조회를 멈췄습니다.";
+   control.textContent="실시간 현황 보기";control.setAttribute("aria-pressed","false");info.textContent="실시간 조회를 멈췄습니다.";
    return;
   }
   const scope=new AbortController();countsScope=scope;
-  control.textContent="실시간 조회 끄기";info.textContent="실시간 연결 중…";
+  control.textContent="실시간 조회 끄기";control.setAttribute("aria-pressed","true");info.textContent="실시간 연결 중…";
   try{
    const s=await records();if(signal.aborted||scope.signal.aborted)return;
    const stop=await s.watchCounts(part,{signal:scope.signal,
@@ -229,7 +229,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
     onError:()=>{if(!scope.signal.aborted)info.textContent="실시간 현황을 확인할 수 없습니다.";}});
    if(signal.aborted||scope.signal.aborted)stop();else stopCounts=stop;
   }catch(e){if(!signal.aborted&&!scope.signal.aborted){
-   countsScope=null;control.textContent="실시간 현황 보기";info.textContent="실시간 현황을 불러오지 못했습니다.";
+   countsScope=null;control.textContent="실시간 현황 보기";control.setAttribute("aria-pressed","false");info.textContent="실시간 현황을 불러오지 못했습니다.";
   }}
  }
  void refresh();
