@@ -42,20 +42,21 @@ function monthGrid(month,days,selected){
  return '<div class="kdn-archive-grid" role="group" aria-label="작업 기록 달력">'+
  ["일","월","화","수","목","금","토"].map(d=>'<b class="kdn-weekday">'+d+'</b>').join("")+"<span></span>".repeat(lead)+
  Array.from({length:n},(_,i)=>{
-  const date=month+"-"+String(i+1).padStart(2,"0"), data=days?.[date], label=!days?"확인 중":data?.records||data?.photos?num(data.records)+"건"+(data.photos?" · 사진 "+num(data.photos):""):"없음";
-  return '<button type="button" data-date="'+date+'" aria-pressed="'+(date===selected)+'" aria-label="'+date+' '+label+'"><strong>'+(i+1)+'</strong><span class="'+(data?.records||data?.photos?"present":"")+'">'+label+'</span></button>';
+  const date=month+"-"+String(i+1).padStart(2,"0"), data=days?.[date], label=!days?"확인 중":data===true?"있음":data===false||date>dayOf(Date.now())?"없음":"미확인";
+  return '<button type="button" data-date="'+date+'" aria-pressed="'+(date===selected)+'" aria-label="'+date+' '+label+'"><strong>'+(i+1)+'</strong><span class="'+(data===true?"present":"")+'">'+label+'</span></button>';
  }).join("")+"</div>";
 }
 export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,canDelete,records,lock}){
  const high=part===highPart, life=new AbortController(), signal=life.signal;
  let date=dayOf(Date.now()), month=date.slice(0,7), days=null, daily=null, seq=0, busy=false;
- let calendarError="", cachedDay="", cachedData, stopCounts;
+ let calendarError="", stopCounts, countsScope, prepared=false;
+ const monthCache=new Map();
  const route=(p,values)=>"/api/records/"+p+"?"+new URLSearchParams({part,...values});
  const post=(p,body)=>api("/api/records/"+p,{method:"POST",body:{part,...body},signal});
  el.innerHTML='<section class="panel"><h3>대상 파트</h3>'+partNav+'</section>'+
   '<div class="panes"><section class="panel"><div class="tinylabel">01 / ARCHIVE</div><div id="kdnArchiveDates"></div></section>'+
   '<section class="panel"><div class="tinylabel">02 / DOWNLOAD</div><h3>선택 일자 작업내역</h3><p id="kdnArchiveDay"></p><div id="kdnArchiveActions"></div><p id="kdnArchiveMsg" class="notice" role="status"></p>'+
-  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">실시간 연결 중…</p><button type="button" data-action="resetMap" class="kdn-archive-button kdn-archive-neutral">지도만 초기화</button><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
+  (canDelete?'<div class="kdn-archive-count"><h4>실시간 마커 변경현황</h4><div aria-label="마커 변경 건수">'+["모뎀설치","작업불가","재방문"].map(n=>'<span>'+n+' <b data-live="'+n+'">—</b>건</span>').join("")+'</div><p id="kdnArchiveCountMsg" class="mini">버튼을 눌렀을 때만 실시간 현황을 조회합니다.</p><button type="button" data-action="watchCounts" class="secondary">실시간 현황 보기</button><button type="button" data-action="resetMap" class="secondary">지도만 초기화</button><p class="mini">선택한 파트 전체 지도에 적용됩니다. 저장된 작업 이력과 사진은 유지됩니다.</p></div>':"")+
   '</section></div>';
  const $=q=>el.querySelector(q);
  const msg=(text,error=false)=>{if(signal.aborted)return;const node=$("#kdnArchiveMsg");node.className="notice"+(error?" err":"");node.textContent=text;};
@@ -65,13 +66,15 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   $("#kdnArchiveDates").innerHTML='<div class="kdn-archive-heading"><h3>'+"작업 기록 달력"+'</h3>'+
    (canDelete?'<button type="button" id="kdnMonthDelete" class="danger">당월 전체기록 삭제</button>':"")+'</div>'+
    '<div class="kdn-archive-month"><button type="button" data-month="-1" aria-label="이전 달">‹</button><b>'+month+'</b><button type="button" data-month="1" aria-label="다음 달">›</button></div>'+monthGrid(month,days,date)+(calendarError?'<p class="notice err">'+esc(calendarError)+'</p>':"")+
+   (days&&!prepared&&month+"-01"<dayOf(Date.now())?'<button type="button" data-action="prepareMonth" class="secondary">기존 기록 표시 준비</button><p class="mini">이전 날짜의 기록을 한 번 읽어 있음/없음을 채웁니다.</p>':"")+
    '<p class="mini">한국시간 기준'+(canDelete?" · 전체기록 삭제 대상: "+month:"")+'</p>';
-  const hasExcel=daily?.some(r=>!r.photoOnly), photoCount=daily?.reduce((n,r)=>n+(r.slots?.length||0),0)||0;
-  $("#kdnArchiveDay").textContent=date+(daily?' · 작업내역 '+num(daily.filter(r=>!r.photoOnly).length)+'건'+(high?' · 사진 '+num(photoCount)+'장':''):'');
-  $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary kdn-archive-button" '+(!hasExcel?"disabled":"")+'>엑셀 다운로드</button>'+
-   (canDelete?'<button type="button" data-action="deleteExcel" class="danger kdn-archive-button" '+(!hasExcel?"disabled":"")+'>엑셀내역 삭제</button>':"")+
-   (high?'<button type="button" data-action="zip" class="kdn-archive-button kdn-archive-neutral" '+(!photoCount?"disabled":"")+'>사진 다운로드</button>'+
-   (canDelete?'<button type="button" data-action="deletePhotos" class="danger kdn-archive-button" '+(!photoCount?"disabled":"")+'>사진내역 삭제</button>':''):'');
+  const total=daily?.filter(r=>!r.photoOnly).length, photos=daily?.reduce((n,r)=>n+(r.slots?.length||0),0);
+  $("#kdnArchiveDay").textContent=date+(daily?' · 작업내역 '+num(total)+'건'+(high?' · 사진 '+num(photos)+'장':''):days?.[date]===true?' · 저장된 내역 있음':days?.[date]===false?' · 저장된 내역 없음':'');
+  $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary">엑셀 다운로드</button>'+
+   (canDelete?'<button type="button" data-action="deleteExcel" class="danger" '+(!total?"disabled":"")+'>엑셀내역 삭제</button>':"")+
+   (high?'<button type="button" data-action="zip" class="secondary">사진 다운로드</button>'+
+   (canDelete?'<button type="button" data-action="deletePhotos" class="danger" '+(!photos?"disabled":"")+'>사진내역 삭제</button>':""):"");
+  $("#kdnArchiveActions").insertAdjacentHTML("beforeend",'<button type="button" data-action="reloadDay" class="secondary">선택일 내역 확인</button>');
   el.querySelectorAll("[data-part]").forEach(b=>b.disabled=busy);
   if(canDelete)$("[data-action=resetMap]").disabled=busy;
   if(busy)el.querySelectorAll("button,input,select").forEach(b=>b.disabled=true);
@@ -80,20 +83,29 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   if(busy||!/^(20\d\d)-\d\d-\d\d$/.test(next)||!Number.isFinite(Date.parse(next)))return;
   const monthChanged=next.slice(0,7)!==month;
   date=next;month=next.slice(0,7);
-  if(monthChanged){days=null;calendarError="";}
-  void refresh(monthChanged||!days);
+  if(monthChanged){const cached=monthCache.get(month);days=cached?.days||null;prepared=!!cached?.prepared;calendarError="";}
+  void refresh(!days);
  }
- async function refresh(reloadMonth=true,preserveMessage=false){
+ function acceptMonth(m,result){
+  days={...(result?.days||{})};prepared=!!result?.prepared;calendarError="";
+  monthCache.set(m,{days,prepared});
+ }
+ function acceptDay(d,records){
+  daily=Array.isArray(records)?records:[];
+  if(days){days={...days,[d]:daily.length>0};monthCache.set(month,{days,prepared});}
+  paint();
+ }
+ async function refresh(reloadMonth=true,preserveMessage=false,loadDay=false){
   const current=++seq,d=date,m=month;
-  daily=null;cachedDay="";cachedData=null;paint();
-  if(!preserveMessage)msg("작업내역 확인 중…");
-  const requests=[api(route("day",{date:d}),{signal}).then(r=>{
+  daily=null;paint();
+  if(!preserveMessage)msg(loadDay?"작업내역 확인 중…":"");
+  const requests=loadDay?[api(route("day",{date:d}),{signal}).then(r=>{
    if(current!==seq||signal.aborted)return;
-   daily=Array.isArray(r.records)?r.records:[];paint();
+   acceptDay(d,r.records);
    if(!preserveMessage)msg(daily.length?"":"해당 날짜에 저장된 작업내역이 없습니다.");
-  }).catch(e=>{if(current===seq)msg("작업내역 조회 실패: "+e.message,true);})];
+  }).catch(e=>{if(current===seq)msg("작업내역 조회 실패: "+e.message,true);})]:[];
   if(reloadMonth)requests.push(api(route("month",{month:m}),{signal}).then(r=>{
-   if(current!==seq||signal.aborted)return;days=r.days||{};calendarError="";paint();
+   if(current!==seq||signal.aborted)return;acceptMonth(m,r);paint();
   }).catch(e=>{if(current===seq&&!signal.aborted){calendarError="달력 조회 실패: "+e.message;paint();}}));
   await Promise.all(requests);
  }
@@ -102,20 +114,25 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   try{await fn();}catch(e){msg(e.message,true);}
   finally{busy=false;lock(false);window.removeEventListener("beforeunload",beforeLeave);paint();}
  }
+ async function readSelectedDay(){
+  const r=await api(route("day",{date}),{signal});
+  acceptDay(date,r.records);return daily;
+ }
  async function files(){
-  if(cachedDay===date&&cachedData)return cachedData;
-  const data=daily;
+  const data=await readSelectedDay();
+  if(!data.length)throw Error("해당 날짜에 저장된 작업내역이 없습니다.");
   let enriched=data;
   if(data.some(r=>!r.photoOnly&&(!r.original||!r.meter))){
    try{enriched=await (await records()).archivedRows(part,data,{signal,progress:t=>msg(t)});}
    catch(e){if(signal.aborted)throw e;}
   }
   if(signal.aborted)throw Error("화면이 변경됐습니다.");
-  cachedData=assembleArchive(label,part,date,enriched);cachedDay=date;return cachedData;
+  return assembleArchive(label,part,date,enriched);
  }
  async function exportFiles(zip){
   msg(zip?"엑셀과 사진 파일을 준비하는 중…":"엑셀 파일을 준비하는 중…");
-  const f=await files();if(!zip){const plain=daily.some(r=>r.photoOnly)?assembleArchive(label,part,date,daily.filter(r=>!r.photoOnly)).workbook:f.workbook;download(plain,f.xlsx);msg("엑셀 다운로드 요청을 완료했습니다.");return;}
+  const f=await files();if(!zip){if(!daily.some(r=>!r.photoOnly))throw Error("선택 날짜에 엑셀 작업내역이 없습니다.");const plain=daily.some(r=>r.photoOnly)?assembleArchive(label,part,date,daily.filter(r=>!r.photoOnly)).workbook:f.workbook;download(plain,f.xlsx);msg("엑셀 다운로드 요청을 완료했습니다.");return;}
+  if(!f.photos.length)throw Error("선택 날짜에 저장된 사진이 없습니다.");
   const entries=Object.create(null);entries[f.xlsx]=new Uint8Array(await f.workbook.arrayBuffer());
   let size=entries[f.xlsx].length, done=0;
   for(let i=0;i<f.photos.length;i+=4){
@@ -131,10 +148,10 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   if(!signal.aborted){download(createWorkExcelZip(entries,"application/zip"),f.zip);msg("사진 ZIP 다운로드 요청을 완료했습니다.");}
  }
  function deletePhotos(){
-  const ids=daily.filter(r=>r.slots?.length&&r.id).map(r=>r.id);
   const chosen=date;
-  if(!ids.length||!confirm(label+" "+chosen+"의 사진을 영구 삭제할까요? 엑셀 작업내역은 유지됩니다."))return;
+  if(!confirm(label+" "+chosen+"의 사진을 영구 삭제할까요? 엑셀 작업내역은 유지됩니다."))return;
   void withBusy(async()=>{
+   const ids=(await readSelectedDay()).filter(r=>r.slots?.length&&r.id).map(r=>r.id);
    let count=0;for(let i=0;i<ids.length;i+=12){msg("사진 삭제 중 · "+num(count)+"장");count+=(await post("photos/delete",{date:chosen,ids:ids.slice(i,i+12)})).count;}
    msg("사진 "+num(count)+"장 삭제 완료");await refresh(true,true);
   });
@@ -147,7 +164,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    const r=await (await records()).reset(part,{scope:"status-and-memos-v2",signal,progress:t=>msg(t)});
    msg("지도 초기화 완료 · 작업 상태 "+num(r.statuses)+"건 · 마커 메모 "+num(r.memos)+"건"+
     (r.newer?" · 초기화 시작 이후의 변경 "+num(r.newer)+"건은 유지했습니다.":""));
-   await refresh(true,true);
+   monthCache.clear();await refresh(true,true);
   });
  }
  function deleteRecords(wholeMonth){
@@ -180,24 +197,41 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   if(target.dataset.month){const m=shift(month,Number(target.dataset.month));changeDate(m==dayOf(Date.now()).slice(0,7)?dayOf(Date.now()):m+"-01");}
   else if(target.dataset.date)changeDate(target.dataset.date);
   else if(target.id==="kdnMonthDelete"&&canDelete)deleteRecords(true);
-  else if(target.dataset.action==="excel"&&daily?.length)void withBusy(()=>exportFiles(false));
-  else if(target.dataset.action==="zip"&&high&&daily?.length)void withBusy(()=>exportFiles(true));
+  else if(target.dataset.action==="prepareMonth")void withBusy(async()=>{
+   msg("기존 기록 표시를 준비하는 중…");
+   const result=await post("month/prepare",{month});acceptMonth(month,result);paint();
+   msg("기존 기록 표시를 채웠습니다.");
+  });
+  else if(target.dataset.action==="watchCounts"&&canDelete)void toggleCounts();
+  else if(target.dataset.action==="reloadDay")void refresh(false,false,true);
+  else if(target.dataset.action==="excel")void withBusy(()=>exportFiles(false));
+  else if(target.dataset.action==="zip"&&high)void withBusy(()=>exportFiles(true));
   else if(target.dataset.action==="resetMap"&&canDelete)resetMap();
-  else if(target.dataset.action==="deleteExcel"&&canDelete&&daily?.some(r=>!r.photoOnly))deleteRecords(false);
-  else if(target.dataset.action==="deletePhotos"&&high&&canDelete&&daily)deletePhotos();
+  else if(target.dataset.action==="deleteExcel"&&canDelete)deleteRecords(false);
+  else if(target.dataset.action==="deletePhotos"&&high&&canDelete)deletePhotos();
  };
  el.addEventListener("click",click,{signal});
  bindParts(p=>{if(!busy)onPart(p);});
- if(canDelete)void (async()=>{
+ async function toggleCounts(){
+  const control=$("[data-action=watchCounts]"), info=$("#kdnArchiveCountMsg");
+  if(countsScope){
+   countsScope.abort();countsScope=null;stopCounts?.();stopCounts=null;
+   control.textContent="실시간 현황 보기";info.textContent="실시간 조회를 멈췄습니다.";
+   return;
+  }
+  const scope=new AbortController();countsScope=scope;
+  control.textContent="실시간 조회 끄기";info.textContent="실시간 연결 중…";
   try{
-   const s=await records();if(signal.aborted)return;
-   stopCounts=await s.watchCounts(part,{signal,
-    progress:t=>$("#kdnArchiveCountMsg").textContent=t,
-    onData:counts=>{for(const n of el.querySelectorAll("[data-live]"))n.textContent=num(counts[n.dataset.live]);$("#kdnArchiveCountMsg").textContent="실시간 연결됨 · 마커 기준";},
-    onError:()=>$("#kdnArchiveCountMsg").textContent="실시간 현황을 확인할 수 없습니다."});
-   if(signal.aborted)stopCounts();
-  }catch(e){if(!signal.aborted)$("#kdnArchiveCountMsg").textContent="실시간 현황을 불러오지 못했습니다.";}
- })();
+   const s=await records();if(signal.aborted||scope.signal.aborted)return;
+   const stop=await s.watchCounts(part,{signal:scope.signal,
+    progress:t=>{if(!scope.signal.aborted)info.textContent=t;},
+    onData:counts=>{if(scope.signal.aborted)return;for(const n of el.querySelectorAll("[data-live]"))n.textContent=num(counts[n.dataset.live]);info.textContent="실시간 연결됨 · 마커 기준";},
+    onError:()=>{if(!scope.signal.aborted)info.textContent="실시간 현황을 확인할 수 없습니다.";}});
+   if(signal.aborted||scope.signal.aborted)stop();else stopCounts=stop;
+  }catch(e){if(!signal.aborted&&!scope.signal.aborted){
+   countsScope=null;control.textContent="실시간 현황 보기";info.textContent="실시간 현황을 불러오지 못했습니다.";
+  }}
+ }
  void refresh();
- return ()=>{life.abort();stopCounts?.();window.removeEventListener("beforeunload",beforeLeave);};
+ return ()=>{life.abort();countsScope?.abort();stopCounts?.();window.removeEventListener("beforeunload",beforeLeave);};
 }

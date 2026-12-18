@@ -246,7 +246,7 @@ export function mount(host,options){
     if(closed)return;committing=true;report("선택한 파트를 한 번에 반영하는 중…");
     const result=await api("/api/publish/commit",{method:"POST",body:{part,ticket,receipts}});
     converted=null;ticket="";
-    if(!closed){pending={name:prepared.name,expected:prepared.expected,changed:result.changed,checks:prepared.checks};void verifyDeployment();}
+    if(!closed){pending={name:prepared.name,expected:result.name===prepared.name&&/^[a-f0-9]{64}$/.test(result.expected||"")?result.expected:prepared.expected,changed:result.changed,checks:prepared.checks};void verifyDeployment();}
    }catch(e){converted=null;ticket="";if(!closed)report(e.message+(committing?" 최종 반영 여부를 확인한 뒤 다시 검사하세요.":" 다시 검사한 뒤 시도하세요."),true);}
    finally{busy=false;if(!closed)controls();}
   }
@@ -344,7 +344,7 @@ export function mount(host,options){
  function workFiles(part=me.parts[0]){
   const el=head("엑셀 다운로드","파트와 작업일을 선택해 기록을 내려받습니다."), gen=seq;
   el.textContent="날짜별 작업내역 화면을 불러오는 중…";
-  import("./work-archive.js?v=77-aim").then(m=>{
+  import("./work-archive.js?v=77-presence").then(m=>{
    if(gen!==seq)return;
    const lock=value=>{resetLock=value;host.querySelectorAll('[data-act="back"],[data-act="exit"]').forEach(b=>b.disabled=value);};
    cleanup=m.mountWorkArchive(el,{part,label:PARTS[part],partNav:partButtons(part),
@@ -362,7 +362,7 @@ export function mount(host,options){
  const gen=seq;import("./lp-ui.js?v=high-lp-access-v73").then(m=>{if(seq===gen)cleanup=m.upload(el,{scopes:lpOwner?["common","high"]:["high"]});}).catch(()=>{el.textContent="업로드 화면을 불러오지 못했습니다.";});
  }else if(h==="complaints"){
    const el=head("민원관리","민원등록과 민원개소 확인");
-   const gen=seq;import("./complaints.js?v=77-complaints").then(m=>{if(seq===gen)cleanup=m.mountComplaints(el,{api});})
+   const gen=seq;import("./complaints.js?v=77-upload").then(m=>{if(seq===gen)cleanup=m.mountComplaints(el,{api});})
     .catch(()=>{if(seq===gen)el.textContent="민원관리 화면을 열지 못했습니다. 새로고침해 주세요.";});
  }else if(h==="notices")notices();else if(h==="history")historyView();else if(h==="workfiles")workFiles();else if(h==="upload")upload();else if(h==="workers")workers();else if(h==="permissions"&&me.owner)permissions();else home();
  }

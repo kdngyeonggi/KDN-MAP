@@ -17,7 +17,7 @@ export function mountComplaints(root,{api}){
   return ()=>!signal.aborted&&generation===gen;
  }
  function formPage(){
-  const alive=intro("register","민원등록","아는 값만 입력하세요. 계기번호·고객번호·주소 중 하나라도 일치하면 해당 마커에서 알려줍니다.");
+  const alive=intro("register","민원등록","아는 값만 입력하세요. 등록 후 해당 파트의 작업 리스트를 올리면 일치하는 계기·고객번호·주소에 민원 표시가 적용됩니다.");
   const form=node("form"), box=node("div",null,"kdn-complaint-fields"), values={};
   for(const [key,label,max] of [...fields,["note","민원사항",2000]]){
    const row=node("label",label,"kdn-complaint-field");
@@ -36,7 +36,7 @@ export function mountComplaints(root,{api}){
    submit.disabled=register.disabled=browse.disabled=true;status.textContent="저장 중…";
    try{
     const result=await api("/api/complaints",{method:"POST",body,signal});
-    if(alive())listPage(result.matchable?"민원을 등록했습니다.":"민원을 등록했습니다. 계기번호·고객번호·주소가 없어 지도 알림은 표시되지 않습니다.");
+    if(alive())listPage(result.matchable?"민원을 등록했습니다. 해당 파트의 작업 리스트를 다시 올리면 지도에 반영됩니다.":"민원을 등록했습니다. 계기번호·고객번호·주소가 없어 지도 알림은 표시되지 않습니다.");
    }catch(err){if(alive())status.textContent=err.message;}
    finally{if(!signal.aborted)submit.disabled=register.disabled=browse.disabled=false;}
   };

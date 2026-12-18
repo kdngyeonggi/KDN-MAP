@@ -1,4 +1,3 @@
-import { createComplaintTileCache } from "./complaint-cache.js?v=77-viewport";
 import { stableRowKey, safeDocId, markerMemoKey, displayWorker as getDisplayUserId, formatWorkTime as formatStatusChangeTime } from "./work-keys.js?v=51";
 import { RESTRICTED_ACCOUNT_MESSAGE, isTemporarilyRestrictedUser } from "./account-access.js?v=admin-portal-v46";
 import { createWorkerViewport } from "./worker-viewport.js?v=nav-resume-v60";
@@ -179,6 +178,7 @@ const MARKER_RENDER_BUDGET_MS = 10;
 const STORAGE_KEY = "kdn_status_overrides_v1";
 const MEMO_STORAGE_KEY = "kdn_marker_memos_v1";
 let reinforcementTileVersion = "";
+let complaintListVersion = "";
 let reinforcementTileHashes = new Map();
 let reinforcementSheetHeadings = null;
 const reinforcementTileFailures = new Set();
@@ -203,6 +203,8 @@ async function fetchJsonFresh(file) {
 
 function installTileIndex(data) {
   tileMeta = data.tiles || [];
+  complaintListVersion = /^[a-f\d-]{36}$/.test(data.kdnComplaintVersion || "") ? data.kdnComplaintVersion : "";
+  if(complaintListVersion)void loadPublishedComplaints(getComplaintScope()).catch(()=>{});
   reinforcementTileVersion = usesReinforcementRules() && /^[a-f0-9]{64}$/.test(data.kdnPublishDigest || "")
     ? data.kdnPublishDigest : "";
   reinforcementTileHashes = usesReinforcementRules() &&
@@ -4188,23 +4190,31 @@ function getSafeAreaBounds(branchNames) {
 }
 
 const installTileByRow = new WeakMap();
-let complaintScope=null, complaintClick=0, complaintDialogOpen=false, complaintActivity=0;
-let complaintWarmTimer, complaintWarningTimer;
+let complaintScope=null, complaintClick=0, complaintDialogOpen=false;
+let complaintWarningTimer;
 function getComplaintScope() {
   const session=window.KDN_CONTEXT;
-  if(!session?.api||!["worker","admin"].includes(session.me?.role))return null;
-  if(complaintScope?.session!==session||complaintScope.part!==activeWorkType||complaintScope.dataset!==loadedTiles){
-    complaintScope?.cache.clear();
-    complaintScope={session,part:activeWorkType,dataset:loadedTiles,cache:createComplaintTileCache(session.api,activeWorkType)};
+  if(!session?.api||!complaintListVersion||!["worker","admin"].includes(session.me?.role)){
+    complaintScope?.controller.abort();complaintScope=null;return null;
+  }
+  if(complaintScope?.session!==session||complaintScope.part!==activeWorkType||complaintScope.version!==complaintListVersion){
+    complaintScope?.controller.abort();
+    complaintScope={session,part:activeWorkType,version:complaintListVersion,controller:new AbortController(),groups:null,pending:null};
   }
   return complaintScope;
 }
-function prefetchViewportComplaints(){
-  const scope=getComplaintScope();
-  if(!scope||document.hidden||!markerMap.size||Date.now()-complaintActivity>120000)return;
-  const bounds=getPlainBounds();
-  const files=tileMeta.filter(t=>loadedTiles.has(t.file)&&intersects(t,bounds)).slice(0,12).map(t=>resolveDataFile(t.file));
-  if(files.length)void scope.cache.load(files).catch(()=>{});
+function loadPublishedComplaints(scope){
+  if(!scope)return Promise.resolve(new Map());
+  if(scope.groups)return Promise.resolve(scope.groups);
+  if(!scope.pending){
+    const params=new URLSearchParams({part:scope.part,version:scope.version});
+    scope.pending=scope.session.api("/api/complaints/published?"+params,{signal:scope.controller.signal}).then(result=>{
+      if(!Array.isArray(result?.groups)||result.groups.some(x=>typeof x.group!=="string"||!Array.isArray(x.items)))
+        throw Error("민원 표시 자료를 확인할 수 없습니다.");
+      scope.groups=new Map(result.groups.map(x=>[x.group,x.items]));return scope.groups;
+    }).finally(()=>{scope.pending=null;});
+  }
+  return scope.pending;
 }
 function showComplaintCheckError(){
   const id="kdn-complaint-check-error";
@@ -4449,21 +4459,15 @@ async function drawMarkers(items, refreshId = refreshGeneration, dataset = loade
         const current = groupMap.get(groupNo);
         if (!current || !canAccessGroup(current) || complaintDialogOpen) return;
         const ticket=++complaintClick, scope=getComplaintScope();
-        complaintActivity=Date.now();
         document.getElementById("kdn-complaint-check-error")?.remove();
         if(scope){
           const stillSelected=()=>ticket===complaintClick&&getComplaintScope()===scope&&markerMap.get(groupNo)===marker;
-          const files=[...new Set(getVisibleRowEntries(current).map(({row})=>installTileByRow.get(row)).filter(Boolean))];
           try {
-            let items=scope.cache.peek(groupNo,files);
-            if(items===null){
-              await scope.cache.load(files);
-              if(!stillSelected())return;
-              items=scope.cache.peek(groupNo,files);
-              if(items===null)throw Error("missing complaint coverage");
-            }
+            const compiled=scope.groups||await loadPublishedComplaints(scope);
+            if(!stillSelected())return;
+            const items=compiled.get(groupNo)||[];
             if(items.length){
-              const {confirmMarkerComplaints}=await import("./complaints.js?v=77-viewport");
+              const {confirmMarkerComplaints}=await import("./complaints.js?v=77-upload");
               if(!stillSelected()||complaintDialogOpen)return;
               closeInfo();
               complaintDialogOpen=true;
@@ -4500,9 +4504,6 @@ async function drawMarkers(items, refreshId = refreshGeneration, dataset = loade
 
   if (!isCurrent()) return;
   markers = visibleItems.map(g => markerMap.get(g.n));
-  complaintActivity=Date.now();
-  clearTimeout(complaintWarmTimer);
-  if(visibleItems.length)complaintWarmTimer=setTimeout(prefetchViewportComplaints,100);
   // Panning changes visible marker objects, not the selected branch's total counts.
   updateMarkerCount(matchedItems, getMeterCountBaseGroups());
   updateStatusSummary(matchedItems);
@@ -4620,10 +4621,8 @@ function init() {
   workerViewport.seed(initialKey);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) workerViewport.save();
-    else {complaintActivity=Date.now();prefetchViewportComplaints();}
   });
   window.addEventListener("pagehide", workerViewport.save);
-  setInterval(prefetchViewportComplaints,15000);
 
   Promise.all([
     fetchJsonFresh(resolveDataFile("tiles_index.json")),
