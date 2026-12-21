@@ -37,20 +37,22 @@ function shift(month,delta){
  const [y,m]=month.split("-").map(Number);
  return new Date(Date.UTC(y,m-1+delta,1)).toISOString().slice(0,7);
 }
-function monthGrid(month,days,selected){
+function monthGrid(month,days,selected,multi=null){
  const [y,m]=month.split("-").map(Number), lead=new Date(Date.UTC(y,m-1,1)).getUTCDay(), n=new Date(Date.UTC(y,m,0)).getUTCDate();
  return '<div class="kdn-archive-grid" role="group" aria-label="작업 기록 달력">'+
  ["일","월","화","수","목","금","토"].map(d=>'<b class="kdn-weekday">'+d+'</b>').join("")+"<span></span>".repeat(lead)+
  Array.from({length:n},(_,i)=>{
   const date=month+"-"+String(i+1).padStart(2,"0"), data=days?.[date], label=!days?"확인 중":data===true?"있음":data===false||date>dayOf(Date.now())?"없음":"미확인";
-  return '<button type="button" data-date="'+date+'" data-has-records="'+(data===true)+'" aria-pressed="'+(date===selected)+'" aria-label="'+date+' '+label+'"><strong>'+(i+1)+'</strong><span class="'+(data===true?"present":"")+'">'+label+'</span></button>';
+  const marked=multi?multi.has(date):date===selected;
+  return '<button type="button" data-date="'+date+'" data-has-records="'+(data===true)+'" aria-pressed="'+marked+'" aria-label="'+date+' '+label+'"'+(multi&&data!==true&&!marked?' disabled':'')+'><strong>'+(i+1)+'</strong><span class="'+(data===true?"present":"")+'">'+label+'</span></button>';
  }).join("")+"</div>";
 }
 export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,canDelete,records,lock}){
  const high=part===highPart, life=new AbortController(), signal=life.signal;
  let date=dayOf(Date.now()), month=date.slice(0,7), days=null, daily=null, seq=0, busy=false;
  let calendarError="", stopCounts, countsScope, prepared=false;
- const monthCache=new Map();
+ const monthCache=new Map(), selectedDays=new Set();
+ let multiMode=false;
  const route=(p,values)=>"/api/records/"+p+"?"+new URLSearchParams({part,...values});
  const post=(p,body)=>api("/api/records/"+p,{method:"POST",body:{part,...body},signal});
  el.innerHTML='<section class="panel"><h3>대상 파트</h3>'+partNav+'</section>'+
@@ -63,11 +65,23 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
  const beforeLeave=e=>{if(busy){e.preventDefault();e.returnValue="";}};
  function paint(){
   if(signal.aborted)return;
+  const count=selectedDays.size;
   $("#kdnArchiveDates").innerHTML='<div class="kdn-archive-heading"><h3>'+"작업 기록 달력"+'</h3>'+
-   (canDelete?'<button type="button" id="kdnMonthDelete" class="danger kdn-archive-button">당월 전체기록 삭제</button>':"")+'</div>'+
-   '<div class="kdn-archive-month"><button type="button" data-month="-1" aria-label="이전 달">‹</button><b>'+month+'</b><button type="button" data-month="1" aria-label="다음 달">›</button></div>'+monthGrid(month,days,date)+(calendarError?'<p class="notice err">'+esc(calendarError)+'</p>':"")+
+   '<div class="kdn-archive-calendar-actions"><button type="button" data-action="multiMode" class="sub kdn-archive-control" aria-pressed="'+multiMode+'">'+(multiMode?"여러 날짜 선택 종료":"여러 날짜 선택")+'</button>'+
+   (canDelete&&!multiMode?'<button type="button" id="kdnMonthDelete" class="danger kdn-archive-button">당월 전체기록 삭제</button>':"")+'</div></div>'+
+   (multiMode?'<p class="mini kdn-archive-multi-tip">기록이 있는 날짜를 눌러 선택하거나 해제할 수 있습니다. 달을 바꿔도 선택은 유지됩니다.</p>':"")+
+   '<div class="kdn-archive-month"><button type="button" data-month="-1" aria-label="이전 달">‹</button><b>'+month+'</b><button type="button" data-month="1" aria-label="다음 달">›</button></div>'+monthGrid(month,days,date,multiMode?selectedDays:null)+(calendarError?'<p class="notice err">'+esc(calendarError)+'</p>':"")+
    (days&&!prepared&&month+"-01"<dayOf(Date.now())?'<div class="kdn-archive-month-check"><button type="button" data-action="prepareMonth" class="sub kdn-archive-control">당월 작업이력 확인</button><p class="mini">선택한 달의 이전 날짜에 기록이 있는지 확인합니다.</p></div>':"")+
    '<p class="mini">한국시간 기준'+(canDelete?" · 전체기록 삭제 대상: "+month:"")+'</p>';
+  const daysChosen=[...selectedDays].sort();
+  const control=$("[data-action=reloadDay]");
+  control.hidden=multiMode;
+  if(multiMode){
+   $("#kdnArchiveDay").textContent="선택한 날짜 "+num(count)+"일";
+   $("#kdnArchiveActions").innerHTML='<button type="button" data-action="multiExcel" '+(!count?'disabled':'')+' class="primary kdn-archive-button">선택일 엑셀 다운로드</button>'+
+    (canDelete?'<button type="button" data-action="multiDelete" '+(!count?'disabled':'')+' class="danger kdn-archive-button">선택일 엑셀내역 삭제</button>':'')+
+    (count?'<p class="mini kdn-archive-selected-days" aria-label="선택한 날짜 목록">'+daysChosen.join(" · ")+'</p>':'');
+  }else{
   const total=daily?.filter(r=>!r.photoOnly).length, photos=daily?.reduce((n,r)=>n+(r.slots?.length||0),0);
   $("#kdnArchiveDay").textContent=date+(daily?' · 작업내역 '+num(total)+'건'+(high?' · 사진 '+num(photos)+'장':''):days?.[date]===true?' · 저장된 내역 있음':days?.[date]===false?' · 저장된 내역 없음':'');
   $("#kdnArchiveActions").innerHTML='<button type="button" data-action="excel" class="primary kdn-archive-button">엑셀 다운로드</button>'+
@@ -75,6 +89,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    (high?'<button type="button" data-action="zip" class="sub kdn-archive-button">사진 다운로드</button>'+
    (canDelete?'<button type="button" data-action="deletePhotos" class="danger kdn-archive-button" '+(!photos?"disabled":"")+'>사진내역 삭제</button>':""):"");
 
+  }
   el.querySelectorAll("[data-part], [data-action=reloadDay], [data-action=watchCounts]").forEach(b=>b.disabled=busy);
   if(canDelete)$("[data-action=resetMap]").disabled=busy;
   if(busy)el.querySelectorAll("button,input,select").forEach(b=>b.disabled=true);
@@ -167,6 +182,63 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    monthCache.clear();await refresh(true,true);
   });
  }
+ async function multiDownload(){
+  const requested=[...selectedDays].sort(), groups=[];
+  let allRows=0;
+  for(const [i,d] of requested.entries()){
+   msg("엑셀 준비 중 · "+(i+1)+" / "+requested.length+"일 · "+d);
+   let result;
+   try{result=await api(route("day",{date:d}),{signal});}
+   catch(e){throw Error(d+" 조회 실패: "+e.message+" · 엑셀은 생성하지 않았습니다.");}
+   const rows=(result.records||[]).filter(r=>!r.photoOnly).sort((a,b)=>(a.ts||0)-(b.ts||0));
+   if(rows.length){groups.push(...rows);allRows+=rows.length;}
+   if(allRows>1048575)throw Error("엑셀에 담을 수 있는 행 수를 넘었습니다. 날짜를 나눠서 받으세요.");
+  }
+  if(!groups.length)throw Error("선택한 날짜에 저장된 엑셀 작업내역이 없습니다.");
+  let enriched=groups;
+  if(groups.some(r=>!r.original||!r.meter)){
+   try{enriched=await (await records()).archivedRows(part,groups,{signal,progress:t=>msg(t)});}
+   catch(e){if(signal.aborted)throw e;}
+  }
+  if(signal.aborted)return;
+  const first=requested[0], last=requested.at(-1), period=first===last?first:first+"_"+last;
+  const result=assembleArchive(label,part,period,enriched);
+  download(result.workbook,result.xlsx);
+  msg("엑셀 다운로드 요청 완료 · "+num(requested.length)+"일 선택 · "+num(allRows)+"건");
+ }
+ async function purgePeriod(chosen,wholeMonth,onProgress){
+  for(const kind of (high?["archive","logs","live"]:["logs","live"])){
+   let pages=0,cursor=null;
+   do{
+    if(signal.aborted)throw Error("화면이 변경되어 남은 삭제 작업을 중단했습니다.");
+    if(++pages>10000)throw Error("아직 삭제되지 않은 기록이 있습니다. 다시 확인 후 실행하세요.");
+    const path=wholeMonth?"month/delete":"excel/delete", scope=wholeMonth?{month:chosen}:{date:chosen};
+    const r=await post(path,{...scope,kind,confirm:part+" "+chosen,cursor});
+    onProgress(r);cursor=r.more?r.cursor:null;
+   }while(cursor);
+  }
+ }
+ function deleteSelectedDates(){
+  if(!canDelete||!selectedDays.size)return;
+  const requested=[...selectedDays].sort();
+  if(!confirm(label+" · "+requested.length+"일의 엑셀 작업내역, 작업 상태, 마커 메모를 영구 삭제할까요?\n"+requested.join(", ")+(high?"\n사진은 유지됩니다.":"")))return;
+  void withBusy(async()=>{
+   let done=0,count=0,failure=null;
+   for(const chosen of requested){
+    monthCache.delete(chosen.slice(0,7));
+    msg("선택일 삭제 중 · "+(done+1)+" / "+requested.length+"일 · "+chosen);
+    try{await purgePeriod(chosen,false,r=>{count+=r.count;});}
+    catch(e){failure={date:chosen,error:e};break;}
+    selectedDays.delete(chosen);done++;
+   }
+   if(!signal.aborted)await refresh(true,true);
+   if(failure){
+    msg(done+"일 완료 · "+failure.date+" 처리 중 중단: "+failure.error.message+" · 해당 날짜는 일부 삭제됐을 수 있습니다.",true);
+    return;
+   }
+   msg("선택일 삭제 완료 · "+num(done)+"일 · 처리된 작업기록·상태·메모 "+num(count)+"건");
+  });
+ }
  function deleteRecords(wholeMonth){
   const chosen=wholeMonth?month:date, title=label+" "+chosen;
   if(wholeMonth){
@@ -178,16 +250,10 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   }
   void withBusy(async()=>{
    let count=0,photos=0;
-   for(const kind of (high?["archive","logs","live"]:["logs","live"])){
-    let pages=0,cursor=null;
-    do{
-     if(++pages>10000)throw Error("아직 삭제되지 않은 기록이 있습니다. 다시 확인 후 실행하세요.");
-     msg("기록 삭제 중 · "+num(count)+"건");
-     const route=wholeMonth?"month/delete":"excel/delete", scope=wholeMonth?{month:chosen}:{date:chosen};
-     const r=await post(route,{...scope,kind,confirm:part+" "+chosen,cursor});
-     count+=r.count;photos+=r.photos;cursor=r.more?r.cursor:null;
-    }while(cursor);
-   }
+   msg("기록 삭제 중…");
+   await purgePeriod(chosen,wholeMonth,r=>{
+    count+=r.count;photos+=r.photos;msg("기록 삭제 중 · "+num(count)+"건");
+   });
    msg((wholeMonth?"전체기록":"엑셀내역")+" 삭제 완료 · 작업 기록·상태·메모 "+num(count)+"건"+(high&&wholeMonth?" · 사진 "+num(photos)+"장":""));await refresh(true,true);
   });
  }
@@ -195,7 +261,22 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   if(busy)return;
   const target=e.target.closest("button");if(!target)return;
   if(target.dataset.month){const m=shift(month,Number(target.dataset.month));changeDate(m==dayOf(Date.now()).slice(0,7)?dayOf(Date.now()):m+"-01");}
-  else if(target.dataset.date)changeDate(target.dataset.date);
+  else if(target.dataset.date){
+   const clicked=target.dataset.date;
+   if(!multiMode)changeDate(clicked);
+   else{
+    if(selectedDays.has(clicked))selectedDays.delete(clicked);
+    else if(days?.[clicked]===true)selectedDays.add(clicked);
+    paint();
+    $(`[data-date="${clicked}"]`)?.focus({preventScroll:true});
+   }
+  }
+  else if(target.dataset.action==="multiMode"){
+   multiMode=!multiMode;selectedDays.clear();msg("");paint();
+   $("[data-action=multiMode]")?.focus({preventScroll:true});
+  }
+  else if(target.dataset.action==="multiExcel"&&multiMode&&selectedDays.size)void withBusy(multiDownload);
+  else if(target.dataset.action==="multiDelete"&&multiMode&&canDelete)deleteSelectedDates();
   else if(target.id==="kdnMonthDelete"&&canDelete)deleteRecords(true);
   else if(target.dataset.action==="prepareMonth")void withBusy(async()=>{
    msg("당월 작업이력을 확인하는 중…");

@@ -72,3 +72,18 @@
 .workspace .kdn-archive-panel .kdn-archive-grid button[data-has-records="true"] {
   border: 2px solid #216044;
 }
+
+.kdn-archive-panel .kdn-archive-calendar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.kdn-archive-panel .kdn-archive-multi-tip { margin-top: 8px; }
+.kdn-archive-panel .kdn-archive-selected-days {
+  grid-column: 1/-1;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.workspace .kdn-archive-panel .kdn-archive-grid button[data-has-records="true"][aria-pressed="true"] {
+  background: #dce9f6;
+}
