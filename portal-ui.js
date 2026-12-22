@@ -344,7 +344,7 @@ export function mount(host,options){
  function workFiles(part=me.parts[0]){
   const el=head("엑셀 다운로드","파트와 작업일을 선택해 기록을 내려받습니다."), gen=seq;
   el.textContent="날짜별 작업내역 화면을 불러오는 중…";
-  import("./work-archive.js?v=77-calendar-multi-date").then(m=>{
+  import("./work-archive.js?v=77-calendar-recheck").then(m=>{
    if(gen!==seq)return;
    const lock=value=>{resetLock=value;host.querySelectorAll('[data-act="back"],[data-act="exit"]').forEach(b=>b.disabled=value);};
    cleanup=m.mountWorkArchive(el,{part,label:PARTS[part],partNav:partButtons(part),

@@ -50,7 +50,7 @@ function monthGrid(month,days,selected,multi=null){
 export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,canDelete,records,lock}){
  const high=part===highPart, life=new AbortController(), signal=life.signal;
  let date=dayOf(Date.now()), month=date.slice(0,7), days=null, daily=null, seq=0, busy=false;
- let calendarError="", stopCounts, countsScope, prepared=false;
+ let calendarError="", stopCounts, countsScope;
  const monthCache=new Map(), selectedDays=new Set();
  let multiMode=false;
  const route=(p,values)=>"/api/records/"+p+"?"+new URLSearchParams({part,...values});
@@ -71,7 +71,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
    (canDelete&&!multiMode?'<button type="button" id="kdnMonthDelete" class="danger kdn-archive-button">당월 전체기록 삭제</button>':"")+'</div></div>'+
    (multiMode?'<p class="mini kdn-archive-multi-tip">기록이 있는 날짜를 눌러 선택하거나 해제할 수 있습니다. 달을 바꿔도 선택은 유지됩니다.</p>':"")+
    '<div class="kdn-archive-month"><button type="button" data-month="-1" aria-label="이전 달">‹</button><b>'+month+'</b><button type="button" data-month="1" aria-label="다음 달">›</button></div>'+monthGrid(month,days,date,multiMode?selectedDays:null)+(calendarError?'<p class="notice err">'+esc(calendarError)+'</p>':"")+
-   (days&&!prepared&&month+"-01"<dayOf(Date.now())?'<div class="kdn-archive-month-check"><button type="button" data-action="prepareMonth" class="sub kdn-archive-control">당월 작업이력 확인</button><p class="mini">선택한 달의 이전 날짜에 기록이 있는지 확인합니다.</p></div>':"")+
+   (month<=dayOf(Date.now()).slice(0,7)?'<div class="kdn-archive-month-check"><button type="button" data-action="prepareMonth" class="sub kdn-archive-control">당월 작업이력 확인</button><p class="mini">선택한 달에서 미확인 날짜의 기록만 확인합니다.</p></div>':"")+
    '<p class="mini">한국시간 기준'+(canDelete?" · 전체기록 삭제 대상: "+month:"")+'</p>';
   const daysChosen=[...selectedDays].sort();
   const control=$("[data-action=reloadDay]");
@@ -98,16 +98,16 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   if(busy||!/^(20\d\d)-\d\d-\d\d$/.test(next)||!Number.isFinite(Date.parse(next)))return;
   const monthChanged=next.slice(0,7)!==month;
   date=next;month=next.slice(0,7);
-  if(monthChanged){const cached=monthCache.get(month);days=cached?.days||null;prepared=!!cached?.prepared;calendarError="";}
+  if(monthChanged){const cached=monthCache.get(month);days=cached?.days||null;calendarError="";}
   void refresh(!days);
  }
  function acceptMonth(m,result){
-  days={...(result?.days||{})};prepared=!!result?.prepared;calendarError="";
-  monthCache.set(m,{days,prepared});
+  days={...(result?.days||{})};calendarError="";
+  monthCache.set(m,{days});
  }
  function acceptDay(d,records){
   daily=Array.isArray(records)?records:[];
-  if(days){days={...days,[d]:daily.length>0};monthCache.set(month,{days,prepared});}
+  if(days){days={...days,[d]:daily.length>0};monthCache.set(month,{days});}
   paint();
  }
  async function refresh(reloadMonth=true,preserveMessage=false,loadDay=false){
@@ -281,7 +281,7 @@ export function mountWorkArchive(el,{part,label,partNav,bindParts,onPart,api,can
   else if(target.dataset.action==="prepareMonth")void withBusy(async()=>{
    msg("당월 작업이력을 확인하는 중…");
    const result=await post("month/prepare",{month});acceptMonth(month,result);paint();
-   msg("당월 작업이력을 확인했습니다.");
+   msg(result.checkedDates===0?"다시 확인할 미확인 날짜가 없습니다.":"미확인 날짜 "+num(result.checkedDates||0)+"일을 확인했습니다.");
   });
   else if(target.dataset.action==="watchCounts"&&canDelete)void toggleCounts();
   else if(target.dataset.action==="reloadDay")void refresh(false,false,true);
